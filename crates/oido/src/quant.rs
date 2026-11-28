@@ -33,20 +33,29 @@ const MAX_UNPACKED_INPUTS: usize = 768;
 
 /// Quantizes `x` symmetrically to int8, zero-pads `xq`, and returns the scale.
 pub(crate) fn quant_vec(x: &[f32], xq: &mut [i8]) -> f32 {
-    let mut max = 0.0f32;
-    for value in x {
-        let magnitude = value.abs();
-        if magnitude > max {
-            max = magnitude;
-        }
+    // Positive IEEE floats have the same order as their unsigned bits. This
+    // lets the S3 scan with integer loads and MAXU, without crossing the FPU.
+    let (groups, tail) = x.as_chunks::<4>();
+    let magnitude = |max: u32, &v: &f32| max.max(v.abs().to_bits());
+    let mut bits = 1e-30f32.to_bits();
+    for group in groups {
+        bits = group.iter().fold(bits, magnitude);
     }
-    if max < 1e-30 {
-        max = 1e-30;
+    bits = tail.iter().fold(bits, magnitude);
+    let mut max = f32::from_bits(bits);
+    if max.is_nan() {
+        // Like the reference comparison, ignore unordered magnitudes.
+        max = x.iter().fold(1e-30f32, |m, v| m.max(v.abs()));
     }
     let inverse = 127.0 / max;
     let (head, padding) = xq.split_at_mut(x.len());
-    for (q, value) in head.iter_mut().zip(x) {
-        *q = rne(value * inverse) as i8;
+    let quantize = |v| rne(v * inverse) as i8;
+    let (bulk, rest) = head.as_chunks_mut::<4>();
+    for (dst, group) in bulk.iter_mut().zip(groups) {
+        *dst = group.map(quantize);
+    }
+    for (dst, &v) in rest.iter_mut().zip(tail) {
+        *dst = quantize(v);
     }
     padding.fill(0);
     max / 127.0
@@ -147,7 +156,7 @@ impl QLinear<'_> {
         }
     }
 
-    /// [`QLinear::forward`] with the rows split into two jobs of `parallel`.
+    /// Splits rows across two jobs, or the outputs of a single wide int8 product.
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments of `forward` and the jobs that run it"
@@ -162,6 +171,29 @@ impl QLinear<'_> {
         y: &mut [f32],
         ldy: usize,
     ) {
+        // Even one GRU state may read hundreds of KiB of int8 weights.
+        let wide = self.layout == Layout::Int8 && self.weights.len() >= 32 * 1024 && self.n >= 2;
+        if wide && rows == 1 {
+            let input = &xq[..self.kp];
+            let input_scale = xs[0];
+            let project = |first: usize, out: &mut [f32]| {
+                #[cfg(target_feature = "esp32s3ops")]
+                crate::pie::enable();
+                let weights: &[i8] = bytemuck::cast_slice(&self.weights[first * self.kp..]);
+                for (((dst, w), &scale), &bias) in out
+                    .iter_mut()
+                    .zip(weights.chunks_exact(self.kp))
+                    .zip(&self.scales[first..])
+                    .zip(&self.bias[first..])
+                {
+                    *dst = dot(input, w) as f32 * input_scale * scale + bias;
+                }
+            };
+            let mid = self.n / 2;
+            let (left, right) = y[..self.n].split_at_mut(mid);
+            parallel.join(&mut || project(0, left), &mut || project(mid, right));
+            return;
+        }
         let Some(half) = split_rows(rows) else {
             self.forward(xq, ldq, xs, rows, y, ldy);
             return;
@@ -188,6 +220,7 @@ impl QLinear<'_> {
     }
 
     /// The int8 layout for wide inputs, in slices of [`ROW_BLOCK`] rows.
+    #[cfg_attr(target_feature = "esp32s3ops", inline(never))] // Keep the S3 kernels' stacks separate.
     fn forward_split(
         &self,
         xq: &[i8],
@@ -231,6 +264,7 @@ impl QLinear<'_> {
     ///
     /// Each tile is unpacked once, then each row is multiplied with it, on the
     /// vector unit where there is one.
+    #[cfg_attr(target_feature = "esp32s3ops", inline(never))] // The S3 tile needs a 12 KiB stack frame of its own.
     fn forward_blocked(
         &self,
         xq: &[i8],
@@ -248,13 +282,16 @@ impl QLinear<'_> {
         let tile_bytes = self.kp * TILE / 2;
         for first_output in (0..self.n).step_by(TILE) {
             let packed = &self.weights[first_output / TILE * tile_bytes..][..tile_bytes];
+            let scales = &self.scales[first_output..][..TILE];
+            let biases = &self.bias[first_output..][..TILE];
             unpacked.fill(packed);
             for row in 0..rows {
-                let mut acc = [0i32; TILE];
-                unpacked.dot(&xq[row * ldq..][..self.kp], &mut acc);
+                let acc = unpacked.dot(&xq[row * ldq..][..self.kp]);
                 let out = &mut y[row * ldy + first_output..][..TILE];
-                for (j, (value, &sum)) in out.iter_mut().zip(&acc).enumerate() {
-                    *value = self.output(first_output + j, sum, xs[row]);
+                let input_scale = xs[row];
+                for (((dst, sum), &scale), &bias) in out.iter_mut().zip(acc).zip(scales).zip(biases)
+                {
+                    *dst = sum as f32 * input_scale * scale + bias;
                 }
             }
         }
@@ -322,6 +359,11 @@ struct UnpackedTile([i8; MAX_UNPACKED_INPUTS * TILE + TILE]);
 impl UnpackedTile {
     /// Unpacks `packed`, whose lines of 16 bytes hold two inputs of each output.
     fn fill(&mut self, packed: &[u8]) {
+        #[cfg(target_feature = "esp32s3ops")]
+        if packed.as_ptr().addr().is_multiple_of(16) {
+            crate::pie::unpack_tile(packed, &mut self.0);
+            return;
+        }
         for (rows, line) in self
             .0
             .chunks_exact_mut(2 * TILE)
@@ -335,22 +377,29 @@ impl UnpackedTile {
         }
     }
 
-    /// Adds `x · row[k]` over the inputs `k` of `x` to the 16 sums of `acc`.
-    fn dot(&self, x: &[i8], acc: &mut [i32; TILE]) {
+    /// Computes one sum for each of the tile's 16 outputs.
+    fn dot(&self, x: &[i8]) -> [i32; TILE] {
         #[cfg(target_feature = "esp32s3ops")]
         if x.as_ptr().addr().is_multiple_of(16) {
-            for (pass, x) in x.chunks(crate::pie::PASS_INPUTS).enumerate() {
-                let tile = &self.0[pass * crate::pie::PASS_INPUTS * TILE..];
-                crate::pie::dot_tile_pass(tile, x, acc);
+            let (first, rest) = x.split_at(x.len().min(crate::pie::PASS_INPUTS));
+            let mut sums = crate::pie::dot_tile_pass(&self.0, first);
+            if !rest.is_empty() {
+                // A stack tile is at most 768 inputs, so two passes suffice.
+                let more = crate::pie::dot_tile_pass(&self.0[first.len() * TILE..], rest);
+                for (sum, extra) in sums.iter_mut().zip(more) {
+                    *sum += extra;
+                }
             }
-            return;
+            return sums;
         }
+        let mut acc = [0i32; TILE];
         for (&x, weights) in x.iter().zip(self.0.chunks_exact(TILE)) {
             let x = i32::from(x);
             for (sum, &weight) in acc.iter_mut().zip(weights) {
                 *sum += x * i32::from(weight);
             }
         }
+        acc
     }
 }
 

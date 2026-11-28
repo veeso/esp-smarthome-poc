@@ -75,36 +75,31 @@ pub(crate) fn logf(x: f32) -> f32 {
 /// Lookup tables of the sigmoid, the tanh, and `exp(-u)`.
 #[derive(Debug)]
 pub(crate) struct Tables {
-    nsig: Box<[f32]>,
-    nsig_slope: Box<[f32]>,
     nexp: Box<[f32]>,
     exp: Box<[f32]>,
-    sigmoid: Box<[f32]>,
+    /// The value and slope of each interval, shared by both sigmoid functions.
+    sigmoid: Box<[[f32; 2]]>,
 }
 
 impl Tables {
     pub(crate) fn new() -> Self {
         let logistic = |x: f64| (1.0 / (1.0 + libm::exp(-x))) as f32;
-        let nsig: Box<[f32]> = (0..=SIGMOID_STEPS)
-            .map(|i| logistic(-12.0 + i as f64 / 16.0))
-            .collect();
-        let nsig_slope = nsig.windows(2).map(|pair| pair[1] - pair[0]).collect();
         let nexp = (0..NEXP_LEN)
             .map(|i| libm::exp(-(i as f64) / NEXP_STEPS as f64) as f32)
             .collect();
         let exp = (0..SIGMOID_STEPS + 2)
             .map(|i| libm::exp(-(i as f64) / 16.0) as f32)
             .collect();
-        let sigmoid = (0..SIGMOID_STEPS + 2)
-            .map(|i| logistic(i as f64 / 16.0 - 12.0))
+        let mut value = logistic(-12.0);
+        let sigmoid = (1..=SIGMOID_STEPS + 1)
+            .map(|i| {
+                let upper = logistic(i as f64 / 16.0 - 12.0);
+                let entry = [value, upper - value];
+                value = upper;
+                entry
+            })
             .collect();
-        Self {
-            nsig,
-            nsig_slope,
-            nexp,
-            exp,
-            sigmoid,
-        }
+        Self { nexp, exp, sigmoid }
     }
 
     /// Interpolated sigmoid of the encoder, clamped to 0 and 1 outside `[-12, 12)`.
@@ -117,8 +112,15 @@ impl Tables {
         if u >= SIGMOID_STEPS as f32 {
             return 1.0;
         }
-        let i = u as usize;
-        self.nsig[i] + (u - i as f32) * self.nsig_slope[i]
+        self.interpolate_sigmoid(u)
+    }
+
+    /// Interpolates at a table coordinate in `[0, 384)`, or propagates NaN.
+    #[inline]
+    fn interpolate_sigmoid(&self, u: f32) -> f32 {
+        let i = u as u16;
+        let [base, slope] = self.sigmoid[usize::from(i)];
+        base + (u - f32::from(i)) * slope
     }
 
     /// `exp(-index / 64)`, or 0 beyond the table.
@@ -143,15 +145,12 @@ impl Tables {
     #[inline]
     pub(crate) fn fast_sigmoid(&self, x: f32) -> f32 {
         if x <= -11.99 {
-            return self.sigmoid[0];
+            return self.sigmoid[0][0];
         }
         if x >= 11.99 {
-            return self.sigmoid[SIGMOID_STEPS];
+            return self.sigmoid[SIGMOID_STEPS][0];
         }
-        let u = (x + 12.0) * 16.0;
-        let i = u as usize;
-        let f = u - i as f32;
-        self.sigmoid[i] + f * (self.sigmoid[i + 1] - self.sigmoid[i])
+        self.interpolate_sigmoid((x + 12.0) * 16.0)
     }
 
     /// Hyperbolic tangent through [`Tables::fast_sigmoid`].

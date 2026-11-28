@@ -1,8 +1,9 @@
-//! The second core, which runs half of each linear layer of the speech engine.
+//! The second core of the speech engine.
 
+use core::cell::Cell;
 use core::hint::spin_loop;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicPtr, Ordering};
 
 use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR1};
 use esp_hal::system::Stack;
@@ -17,11 +18,8 @@ const STACK_BYTES: usize = 32 * 1024;
 /// The stack of the second core, in internal RAM.
 static STACK: ConstStaticCell<Stack<STACK_BYTES>> = ConstStaticCell::new(Stack::new());
 
-/// The job that waits for the second core, or null.
+/// The main core publishes one job; only the worker clears it, on completion.
 static JOB: AtomicPtr<Job<'static>> = AtomicPtr::new(ptr::null_mut());
-
-/// Set by the second core once it has run the job that it took.
-static DONE: AtomicBool = AtomicBool::new(false);
 
 /// The second job of a [`SecondCore::join`].
 struct Job<'a>(&'a mut (dyn FnMut() + Send));
@@ -29,8 +27,8 @@ struct Job<'a>(&'a mut (dyn FnMut() + Send));
 /// Runs the second job of each [`Parallel::join`] on the second core.
 #[derive(Debug)]
 pub struct SecondCore {
-    /// Only [`SecondCore::start`] makes one.
-    _started: (),
+    /// The one-slot mailbox has one producer; do not share this handle across cores.
+    _single_producer: Cell<()>,
 }
 
 impl SecondCore {
@@ -45,20 +43,21 @@ impl SecondCore {
                 run_waiting_job();
             }
         });
-        Self { _started: () }
+        Self {
+            _single_producer: Cell::new(()),
+        }
     }
 }
 
 impl Parallel for SecondCore {
     fn join(&self, first: &mut (dyn FnMut() + Send), second: &mut (dyn FnMut() + Send)) {
         let mut job = Job(second);
-        DONE.store(false, Ordering::Relaxed);
         // The second core sees the job, and everything that it refers to, once
         // it takes the pointer with `Acquire`.
         JOB.store((&raw mut job).cast(), Ordering::Release);
         first();
         // `job` must outlive its run, so this waits even if `first` was quick.
-        while !DONE.load(Ordering::Acquire) {
+        while !JOB.load(Ordering::Acquire).is_null() {
             spin_loop();
         }
     }
@@ -66,14 +65,14 @@ impl Parallel for SecondCore {
 
 /// Runs the job that waits, if there is one.
 fn run_waiting_job() {
-    let job = JOB.swap(ptr::null_mut(), Ordering::Acquire);
+    let job = JOB.load(Ordering::Acquire);
     if job.is_null() {
         spin_loop();
         return;
     }
     // SAFETY: `join` published a pointer to a live `Job` and does not return,
-    // nor touch the job, until `DONE` is set below. Only this core takes jobs,
-    // and the swap took this one, so nothing else refers to it meanwhile.
+    // nor touch the job, until this core clears the pointer. There is one
+    // worker and the main core cannot publish another job until `join` returns.
     unsafe { ((*job).0)() };
-    DONE.store(true, Ordering::Release);
+    JOB.store(ptr::null_mut(), Ordering::Release);
 }

@@ -32,7 +32,48 @@ pub(crate) fn enable() {
     }
 }
 
-/// Adds `x · tile[k]` over `k` to the 16 sums of `acc`.
+/// Expands a blocked int4 tile: each 16 bytes hold two rows of 16 weights.
+#[cfg(target_feature = "esp32s3ops")]
+pub(crate) fn unpack_tile(packed: &[u8], dst: &mut [i8]) {
+    static CONSTANTS: crate::Aligned<[[u8; 16]; 2]> = crate::Aligned([[15; 16], [8; 16]]);
+    let groups = packed.len() / 16;
+    assert!(packed.len().is_multiple_of(16) && groups <= dst.len() / 32);
+    assert!(packed.as_ptr().addr().is_multiple_of(16) && dst.as_ptr().addr().is_multiple_of(16));
+    if groups == 0 {
+        return;
+    }
+    // SAFETY: each iteration reads 16 aligned bytes and writes 32; the
+    // bounds above cover every load and store. Restore the compiler's shift
+    // amount; only the coprocessor's private vector registers are clobbered.
+    unsafe {
+        asm!(
+            "rsr.sar {saved}",
+            "ssai 4",
+            "ee.vld.128.ip q6, {constants}, 16",
+            "ee.vld.128.ip q7, {constants}, 0",
+            "2:",
+            "ee.vld.128.ip q0, {src}, 16",
+            "ee.andq q1, q0, q6",
+            "ee.vsr.32 q2, q0",
+            "ee.andq q2, q2, q6",
+            "ee.vsubs.s8 q1, q1, q7",
+            "ee.vsubs.s8 q2, q2, q7",
+            "ee.vst.128.ip q1, {dst}, 16",
+            "ee.vst.128.ip q2, {dst}, 16",
+            "addi {n}, {n}, -1",
+            "bnez {n}, 2b",
+            "wsr.sar {saved}",
+            saved = out(reg) _,
+            constants = inout(reg) CONSTANTS.0.as_ptr() => _,
+            src = inout(reg) packed.as_ptr() => _,
+            dst = inout(reg) dst.as_mut_ptr() => _,
+            n = inout(reg) groups => _,
+            options(nostack),
+        );
+    }
+}
+
+/// Returns the 16 dot products of `x` and the columns of `tile`.
 ///
 /// `tile` holds `x.len()` rows of 16 weights, one per output, and 16 bytes
 /// beyond them that are read but not used.
@@ -43,7 +84,9 @@ pub(crate) fn enable() {
 /// of 16, when `tile` is too short, or when either is not 16-byte aligned.
 /// [`enable`] must have run on this core.
 #[cfg(target_feature = "esp32s3ops")]
-pub(crate) fn dot_tile_pass(tile: &[i8], x: &[i8], acc: &mut [i32; 16]) {
+// Keep the accumulator dump in a small stack frame, away from the 12 KiB tile.
+#[inline(never)]
+pub(crate) fn dot_tile_pass(tile: &[i8], x: &[i8]) -> [i32; 16] {
     let groups = x.len() / 16;
     assert!(
         groups > 0 && x.len() == groups * 16 && x.len() <= PASS_INPUTS,
@@ -100,12 +143,14 @@ pub(crate) fn dot_tile_pass(tile: &[i8], x: &[i8], acc: &mut [i32; 16]) {
             options(nostack),
         )
     };
+    let mut acc = [0; 16];
     for (half, sums) in acc.chunks_exact_mut(8).enumerate() {
         let words = &dump.0[8 * half..][..5];
         for (lane, sum) in sums.iter_mut().enumerate() {
-            *sum += lane_20(words, lane);
+            *sum = lane_20(words, lane);
         }
     }
+    acc
 }
 
 /// The dot product of `a` and `b`, two slices of the same length.
@@ -141,12 +186,29 @@ pub(crate) fn dot(a: &[i8], b: &[i8]) -> i32 {
     unsafe {
         asm!(
             "ee.zero.accx",
+            // Four groups share the loop branch. While accumulating one pair,
+            // the fused instruction fetches the next weight vector.
+            "blti {n}, 4, 3f",
             "2:",
+            "ee.vld.128.ip q0, {a}, 16",
+            "ee.vld.128.ip q1, {b}, 16",
+            "ee.vld.128.ip q2, {a}, 16",
+            "ee.vmulas.s8.accx.ld.ip q3, {b}, 16, q0, q1",
+            "ee.vld.128.ip q0, {a}, 16",
+            "ee.vmulas.s8.accx.ld.ip q1, {b}, 16, q2, q3",
+            "ee.vld.128.ip q2, {a}, 16",
+            "ee.vmulas.s8.accx.ld.ip q3, {b}, 16, q0, q1",
+            "ee.vmulas.s8.accx q2, q3",
+            "addi {n}, {n}, -4",
+            "bgei {n}, 4, 2b",
+            "beqz {n}, 5f",
+            "3:",
             "ee.vld.128.ip q0, {a}, 16",
             "ee.vld.128.ip q1, {b}, 16",
             "ee.vmulas.s8.accx q0, q1",
             "addi {n}, {n}, -1",
-            "bnez {n}, 2b",
+            "bnez {n}, 3b",
+            "5:",
             "rur.accx_0 {n}",
             a = inout(reg) a.as_ptr() => _,
             b = inout(reg) b.as_ptr() => _,

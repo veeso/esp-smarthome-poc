@@ -157,8 +157,8 @@ pub(crate) struct Layer<'a> {
     pub pbv: &'a [f32],
     pub ln_conv: LayerNorm<'a>,
     pub pw1: QLinear<'a>,
-    /// Depthwise weights transposed to `[kernel][d_model]`.
-    pub dw_w: Vec<f32>,
+    /// Depthwise weights in their stored order, `[d_model][kernel]`.
+    pub dw_w: &'a [f32],
     pub dw_b: &'a [f32],
     pub pw2: QLinear<'a>,
     pub ln_ff2: LayerNorm<'a>,
@@ -432,10 +432,7 @@ impl<'a> Cursor<'a> {
         let pbv = self.floats(d)?;
         let ln_conv = self.norm(d)?;
         let pw1 = self.linear(size(d, 2), d, bits)?;
-        let stored = self.floats(size(d, taps))?;
-        let dw_w = (0..taps)
-            .flat_map(|tap| (0..d).map(move |channel| stored[channel * taps + tap]))
-            .collect();
+        let dw_w = self.floats(size(d, taps))?;
         let dw_b = self.floats(d)?;
         let pw2 = self.linear(d, d, bits)?;
         let ln_ff2 = self.norm(d)?;

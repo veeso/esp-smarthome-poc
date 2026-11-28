@@ -5,29 +5,11 @@
 
 use alloc::string::String;
 
-use crate::conformer::Scratch;
-use crate::frontend::Frames;
 use crate::mathx::{Tables, logf};
 use crate::model::Model;
 
-/// Rows that one pass of the head takes.
-const ROW_BLOCK: usize = 64;
-
 /// Logit margin of the blank above which `p(blank) > 0.999` with 1024 tokens.
 const BLANK_MARGIN: f32 = 14.0;
-
-/// Calls `on_row` with the raw logits of each frame; the blank is last.
-pub(crate) fn head_blocks(
-    model: &Model<'_>,
-    x: &Frames,
-    scratch: &mut Scratch,
-    on_row: &mut dyn FnMut(&[f32]),
-) {
-    for rows in x.data.chunks(ROW_BLOCK * x.d) {
-        let logits = scratch.logits(&model.head, rows, rows.len() / x.d);
-        logits.chunks_exact(model.head.n).for_each(&mut *on_row);
-    }
-}
 
 /// The most likely class of a frame, the lowest of equals.
 pub(crate) fn greedy(row: &[f32]) -> u32 {

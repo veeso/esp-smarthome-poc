@@ -3,7 +3,7 @@
 /// Runs two jobs at once, such as on the two cores of the ESP32-S3.
 ///
 /// [`Transcriber::with_parallel`](crate::Transcriber::with_parallel) splits
-/// the matrix products of a transcription into two jobs and hands them to
+/// independent frames or output channels into two jobs and hands them to
 /// `join`. The jobs touch disjoint outputs, so they may run at the same time.
 ///
 /// # Examples

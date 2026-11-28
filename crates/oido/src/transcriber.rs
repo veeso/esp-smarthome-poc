@@ -8,7 +8,7 @@ use crate::beam::{BeamConfig, BeamDecoder};
 use crate::conformer::{Scratch, layer};
 use crate::features::features;
 use crate::frontend::subsample;
-use crate::head::{ctc_log_probs, detokenize, greedy, head_blocks};
+use crate::head::{ctc_log_probs, detokenize, greedy};
 use crate::lm::LanguageModel;
 use crate::mathx::Tables;
 use crate::model::Model;
@@ -130,7 +130,8 @@ impl<'m> Transcriber<'m> {
         })
     }
 
-    /// Splits the linear layers into two jobs that run on `parallel`.
+    /// Runs independent feature frames, attention queries, convolutions, and
+    /// linear projections in two jobs.
     ///
     /// The transcripts stay the same. Without this, everything runs on the
     /// calling core.
@@ -165,10 +166,10 @@ impl<'m> Transcriber<'m> {
         let mut tokens = Vec::new();
         let (model, tables, parallel) = (self.model, &self.tables, self.parallel);
         if let Some(beam) = &mut self.beam {
-            beam.decoder.reset();
+            beam.decoder.reset(parallel);
             encode(model, tables, parallel, pcm, &mut |row| {
                 ctc_log_probs(row, tables, &mut beam.logp);
-                beam.decoder.step(&beam.logp);
+                beam.decoder.step(&beam.logp, parallel);
             })?;
             beam.decoder.best(&mut tokens);
         } else {
@@ -208,7 +209,7 @@ fn encode(
 ) -> Result<(), TranscribeError> {
     #[cfg(target_feature = "esp32s3ops")]
     crate::pie::enable();
-    let features = features(model, pcm)?;
+    let features = features(model, pcm, parallel)?;
     if features.frames == 0 {
         return Ok(());
     }
@@ -219,7 +220,7 @@ fn encode(
     for block in &model.layers {
         layer(block, &mut x, &positions, &mut scratch, tables);
     }
-    head_blocks(model, &x, &mut scratch, on_row);
+    scratch.logits(&model.head, &x.data, on_row);
     Ok(())
 }
 

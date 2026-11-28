@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 
 use crate::mathx::logf;
 use crate::model::{MEL_BANDS, Model, SPECTRUM_BINS, WINDOW_SAMPLES};
+use crate::parallel::{Parallel, split_rows};
 use crate::transcriber::{TranscribeError, zeroed};
 
 /// Samples between two frames (10 ms).
@@ -29,7 +30,11 @@ pub(crate) struct Features {
 }
 
 /// Computes the features of `pcm`; fewer than 320 samples give no frames.
-pub(crate) fn features(model: &Model<'_>, pcm: &[i16]) -> Result<Features, TranscribeError> {
+pub(crate) fn features(
+    model: &Model<'_>,
+    pcm: &[i16],
+    parallel: &dyn Parallel,
+) -> Result<Features, TranscribeError> {
     if pcm.len() < 2 * HOP {
         return Ok(Features {
             frames: 0,
@@ -40,7 +45,24 @@ pub(crate) fn features(model: &Model<'_>, pcm: &[i16]) -> Result<Features, Trans
     let frames = valid + 1;
     let mut data = zeroed::<f32>(frames * MEL_BANDS)?;
     let transform = Transform::new();
-    for (t, bands) in data.chunks_exact_mut(MEL_BANDS).enumerate() {
+    // The last frame must remain zero; it needs neither a transform nor normalization.
+    let valid_data = &mut data[..valid * MEL_BANDS];
+    if let Some(half) = split_rows(valid) {
+        let (top, bottom) = valid_data.split_at_mut(half * MEL_BANDS);
+        parallel.join(
+            &mut || mel_rows(model, pcm, &transform, 0, top),
+            &mut || mel_rows(model, pcm, &transform, half, bottom),
+        );
+    } else {
+        mel_rows(model, pcm, &transform, 0, valid_data);
+    }
+    normalize(model, valid_data, valid);
+    Ok(Features { frames, data })
+}
+
+/// Computes independent windowed spectra and log-mel energies starting at `first`.
+fn mel_rows(model: &Model<'_>, pcm: &[i16], transform: &Transform, first: usize, rows: &mut [f32]) {
+    for (t, bands) in (first..).zip(rows.chunks_exact_mut(MEL_BANDS)) {
         let mut windowed = [0.0f32; FFT_SAMPLES];
         for (i, (value, &weight)) in windowed.iter_mut().zip(model.window).enumerate() {
             // Frame `t` is centered on sample `160 t`; outside the clip it is zero.
@@ -62,8 +84,6 @@ pub(crate) fn features(model: &Model<'_>, pcm: &[i16]) -> Result<Features, Trans
             *band = logf(energy + LOG_GUARD);
         }
     }
-    normalize(model, &mut data, valid);
-    Ok(Features { frames, data })
 }
 
 /// Sample `at` after the 0.97 pre-emphasis filter, or zero past the end.
@@ -79,7 +99,7 @@ fn pre_emphasized(pcm: &[i16], at: usize) -> f32 {
     }
 }
 
-/// Applies the fixed per-band statistics; the frame past the audio becomes zero.
+/// Applies the fixed per-band statistics to the valid frames.
 fn normalize(model: &Model<'_>, data: &mut [f32], valid: usize) {
     for (band, (&mean, &deviation)) in model.nmean.iter().zip(model.nstd).enumerate() {
         let inverse = 1.0 / deviation;
@@ -87,62 +107,63 @@ fn normalize(model: &Model<'_>, data: &mut [f32], valid: usize) {
             let value = &mut data[t * MEL_BANDS + band];
             *value = (*value - mean) * inverse;
         }
-        data[valid * MEL_BANDS + band] = 0.0;
     }
 }
 
 /// Twiddle factors and the bit reversal of the 512-point real transform.
 struct Transform {
-    re: [f32; HALF],
-    im: [f32; HALF],
+    twiddles: [[f32; 2]; HALF],
     reversed: [u8; HALF],
 }
 
 impl Transform {
     fn new() -> Self {
-        let angle = |i: usize| -2.0 * core::f64::consts::PI * i as f64 / FFT_SAMPLES as f64;
         Self {
-            re: core::array::from_fn(|i| libm::cos(angle(i)) as f32),
-            im: core::array::from_fn(|i| libm::sin(angle(i)) as f32),
+            twiddles: core::array::from_fn(|i| {
+                let angle = -2.0 * core::f64::consts::PI * i as f64 / FFT_SAMPLES as f64;
+                [libm::cos(angle) as f32, libm::sin(angle) as f32]
+            }),
             reversed: core::array::from_fn(|i| (i as u8).reverse_bits()),
         }
     }
 
     /// Power spectrum through a 256-point complex transform of the sample pairs.
     fn power(&self, x: &[f32; FFT_SAMPLES]) -> [f32; SPECTRUM_BINS] {
-        let mut re = [0.0f32; HALF];
-        let mut im = [0.0f32; HALF];
-        for (pair, &to) in x.chunks_exact(2).zip(&self.reversed) {
-            re[usize::from(to)] = pair[0];
-            im[usize::from(to)] = pair[1];
+        let mut z = [[0.0f32; 2]; HALF];
+        for (&pair, &to) in x.as_chunks::<2>().0.iter().zip(&self.reversed) {
+            z[usize::from(to)] = pair;
         }
         let mut len = 2;
         while len <= HALF {
             let half = len / 2;
             let step = 2 * (HALF / len);
-            for i in (0..HALF).step_by(len) {
-                for j in 0..half {
-                    let (wr, wi) = (self.re[j * step], self.im[j * step]);
-                    let (a, b) = (i + j, i + j + half);
-                    let tr = re[b] * wr - im[b] * wi;
-                    let ti = re[b] * wi + im[b] * wr;
-                    re[b] = re[a] - tr;
-                    im[b] = im[a] - ti;
-                    re[a] += tr;
-                    im[a] += ti;
+            for block in z.chunks_exact_mut(len) {
+                let (left, right) = block.split_at_mut(half);
+                for ((a, b), &[wr, wi]) in left
+                    .iter_mut()
+                    .zip(right)
+                    .zip(self.twiddles.iter().step_by(step))
+                {
+                    let tr = b[0] * wr - b[1] * wi;
+                    let ti = b[0] * wi + b[1] * wr;
+                    *b = [a[0] - tr, a[1] - ti];
+                    *a = [a[0] + tr, a[1] + ti];
                 }
             }
             len *= 2;
         }
 
         let mut power = [0.0f32; SPECTRUM_BINS];
-        power[0] = (re[0] + im[0]) * (re[0] + im[0]);
-        power[HALF] = (re[0] - im[0]) * (re[0] - im[0]);
+        let [real, imag] = z[0];
+        power[0] = (real + imag) * (real + imag);
+        power[HALF] = (real - imag) * (real - imag);
         for k in 1..HALF {
-            let (zr, zi, cr, ci) = (re[k], im[k], re[HALF - k], -im[HALF - k]);
+            let [zr, zi] = z[k];
+            let [cr, im] = z[HALF - k];
+            let ci = -im;
             let (er, ei) = (0.5 * (zr + cr), 0.5 * (zi + ci));
             let (dr, di) = (0.5 * (zr - cr), 0.5 * (zi - ci));
-            let (wr, wi) = (self.re[k], self.im[k]);
+            let [wr, wi] = self.twiddles[k];
             let or = er + (wr * di + wi * dr);
             let oi = ei - (wr * dr - wi * di);
             power[k] = or * or + oi * oi;
@@ -178,7 +199,7 @@ mod tests {
             .chain([tone(320)]);
         for pcm in inputs {
             let len = pcm.len();
-            let actual = features(&model, &pcm).unwrap();
+            let actual = features(&model, &pcm, &crate::parallel::tests::Threads).unwrap();
             let expected = reference_features(&pcm);
             assert_eq!(actual.frames, len / 160 + 1, "{len} samples");
             assert_eq!(bits(&actual.data), bits(&expected), "{len} samples");
@@ -189,7 +210,8 @@ mod tests {
     fn should_return_no_frames_for_audio_shorter_than_320_samples() {
         let model = model();
         for len in [0, 319] {
-            let actual = features(&model, &alloc::vec![100; len]).unwrap();
+            let actual =
+                features(&model, &alloc::vec![100; len], &crate::parallel::Sequential).unwrap();
             assert_eq!((actual.frames, actual.data.len()), (0, 0), "length {len}");
         }
     }

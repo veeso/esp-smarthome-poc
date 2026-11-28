@@ -10,7 +10,7 @@ use crate::aligned::AlignedBuffer;
 use crate::frontend::Frames;
 use crate::mathx::{NEXP_STEPS, Tables, rne};
 use crate::model::{Layer, LayerNorm, Model};
-use crate::parallel::Parallel;
+use crate::parallel::{Parallel, split_rows};
 use crate::posenc::QuantRows;
 use crate::quant::{QLinear, dot, quant_rows, quant_vec};
 use crate::transcriber::{TranscribeError, zeroed};
@@ -23,19 +23,17 @@ const ROW_BLOCK: usize = 64;
 pub(crate) struct Scratch<'p> {
     /// Quantizes activations for the linear layers.
     tile: Tile<'p>,
-    /// Layer normalization and module outputs of one row block.
+    /// Layer normalization, module outputs, or projected positions of one block.
     hb: Vec<f32>,
-    /// Expanded activations of one row block.
+    /// Expanded activations during encoding, then the CTC logits.
     h2: Vec<f32>,
     attention: Attention,
+    /// One padded probability row per attention job.
+    probabilities: AlignedBuffer,
     /// Gated linear units of every frame, with a zero halo of half a kernel.
     glu: Vec<f32>,
     /// Convolution output, and before it the attention output.
     cv: Vec<f32>,
-    /// Positional projection of one row block.
-    prow: Vec<f32>,
-    /// CTC logits of one row block.
-    logits: Vec<f32>,
 }
 
 impl<'p> Scratch<'p> {
@@ -48,38 +46,42 @@ impl<'p> Scratch<'p> {
         let config = model.config();
         let (d, ff) = (config.d_model, config.ff_dim);
         let halo = config.conv_kernel / 2;
+        let rows = frames.min(ROW_BLOCK);
+        let position_rows = (2 * frames).saturating_sub(1).min(ROW_BLOCK);
         // The widest quantized input, rounded up like the widest row layout.
         let ldq = ff.max(2 * d).next_multiple_of(32);
         Ok(Self {
             tile: Tile {
-                xq: AlignedBuffer::zeroed(ROW_BLOCK * ldq)?,
-                ldq,
+                xq: AlignedBuffer::zeroed(rows * ldq)?,
                 xs: [0.0; ROW_BLOCK],
                 parallel,
             },
             // The buffers that every layer reads again come first, so that a
             // heap that prefers fast memory hands it to them.
-            hb: zeroed(ROW_BLOCK * d)?,
+            hb: zeroed(position_rows * d)?,
             attention: Attention::new(config.heads, d / config.heads, frames)?,
+            probabilities: AlignedBuffer::zeroed(2 * frames.next_multiple_of(16))?,
             glu: zeroed((frames + 2 * halo) * d)?,
             cv: zeroed(frames * d)?,
-            prow: zeroed(ROW_BLOCK * d)?,
-            h2: zeroed(ROW_BLOCK * ff.max(3 * d))?,
-            logits: zeroed(ROW_BLOCK * (config.vocab_size + 1))?,
+            h2: zeroed((rows * ff.max(3 * d)).max(config.vocab_size + 1))?,
         })
     }
 
-    /// Applies the CTC head to one row block and returns the raw logits.
-    pub(crate) fn logits(&mut self, head: &QLinear<'_>, x: &[f32], rows: usize) -> &[f32] {
-        self.tile.apply(head, x, rows, head.k, &mut self.logits);
-        &self.logits[..rows * head.n]
+    /// Streams the raw CTC logits in blocks that fit the encoder's expansion buffer.
+    pub(crate) fn logits(&mut self, head: &QLinear<'_>, x: &[f32], on_row: &mut dyn FnMut(&[f32])) {
+        let batch = ROW_BLOCK.min(self.h2.len() / head.n);
+        for block in x.chunks(batch * head.k) {
+            let rows = block.len() / head.k;
+            let logits = &mut self.h2[..rows * head.n];
+            self.tile.apply(head, block, rows, head.k, logits);
+            logits.chunks_exact(head.n).for_each(&mut *on_row);
+        }
     }
 }
 
 /// Quantized activations of up to one row block.
 struct Tile<'p> {
     xq: AlignedBuffer,
-    ldq: usize,
     xs: [f32; ROW_BLOCK],
     /// Runs the two halves of each linear layer.
     parallel: &'p dyn Parallel,
@@ -87,9 +89,7 @@ struct Tile<'p> {
 
 impl fmt::Debug for Tile<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Tile")
-            .field("ldq", &self.ldq)
-            .finish_non_exhaustive()
+        f.debug_struct("Tile").finish_non_exhaustive()
     }
 }
 
@@ -102,14 +102,14 @@ impl Tile<'_> {
             width,
             width,
             &mut self.xq,
-            self.ldq,
+            linear.kp,
             linear.kp,
             &mut self.xs,
         );
         linear.forward_on(
             self.parallel,
             &self.xq,
-            self.ldq,
+            linear.kp,
             &self.xs,
             rows,
             y,
@@ -144,9 +144,6 @@ struct Attention {
     key_scales: Vec<f32>,
     value_scales: Vec<f32>,
     position_scales: Vec<f32>,
-    /// Scores, then probabilities, of one query.
-    scores: Vec<f32>,
-    probabilities: AlignedBuffer,
 }
 
 impl Attention {
@@ -170,8 +167,6 @@ impl Attention {
             key_scales: zeroed(heads * frames)?,
             value_scales: zeroed(heads * frames)?,
             position_scales: zeroed(heads * rows)?,
-            scores: zeroed(tp)?,
-            probabilities: AlignedBuffer::zeroed(tp)?,
         })
     }
 
@@ -208,8 +203,17 @@ impl Attention {
         }
     }
 
-    /// Writes the attention of every query of every head into `out` (`[frames][d]`).
-    fn attend(&mut self, tables: &Tables, out: &mut [f32]) {
+    /// Writes all heads of the query frames starting at `start`.
+    fn attend(
+        &self,
+        tables: &Tables,
+        start: usize,
+        out: &mut [f32],
+        scores: &mut [f32],
+        probabilities: &mut [i8],
+    ) {
+        #[cfg(target_feature = "esp32s3ops")]
+        crate::pie::enable();
         let (dh, dhp, frames, tp) = (self.dh, self.dhp, self.frames, self.tp);
         let d = self.heads * dh;
         let rows = 2 * frames - 1;
@@ -222,7 +226,7 @@ impl Attention {
             let key_scales = &self.key_scales[head * frames..][..frames];
             let value_scales = &self.value_scales[head * frames..][..frames];
             let position_scales = &self.position_scales[head * rows..][..rows];
-            for i in 0..frames {
+            for (i, output) in (start..).zip(out.chunks_exact_mut(d)) {
                 let at = head * frames + i;
                 let qu = &self.qu[at * dhp..][..dhp];
                 let qv = &self.qv[at * dhp..][..dhp];
@@ -230,7 +234,6 @@ impl Attention {
                 let position = self.qv_scales[at] * scale;
                 // Key `j` pairs with positional row `first + j`.
                 let first = frames - 1 - i;
-                let scores = &mut self.scores[..frames];
                 let mut max = -1e30f32;
                 for (j, score) in scores.iter_mut().enumerate() {
                     let a = dot(qu, &keys[j * dhp..][..dhp]);
@@ -261,15 +264,15 @@ impl Attention {
                     peak = 1e-30;
                 }
                 let inverse = 127.0 / peak;
-                self.probabilities.fill(0);
-                for (p, &score) in self.probabilities.iter_mut().zip(scores.iter()) {
+                // The padding after the last score stays zero across queries.
+                for (p, &score) in probabilities.iter_mut().zip(scores.iter()) {
                     *p = rne(score * inverse) as i8;
                 }
 
                 let output_scale = peak / 127.0 / sum;
-                let out = &mut out[i * d + head * dh..][..dh];
+                let out = &mut output[head * dh..][..dh];
                 for (out, row) in out.iter_mut().zip(values.chunks_exact(tp)) {
-                    *out = dot(&self.probabilities, row) as f32 * output_scale;
+                    *out = dot(probabilities, row) as f32 * output_scale;
                 }
             }
         }
@@ -377,10 +380,10 @@ fn self_attention(
             positions.kp,
             &positions.scales[first..],
             count,
-            &mut scratch.prow,
+            &mut scratch.hb,
             d,
         );
-        for (r, row) in scratch.prow.chunks_exact(d).take(count).enumerate() {
+        for (r, row) in scratch.hb.chunks_exact(d).take(count).enumerate() {
             for (head, projected) in row.chunks_exact(dh).enumerate() {
                 let at = head * positions.rows + first + r;
                 attention.position_scales[at] =
@@ -389,7 +392,21 @@ fn self_attention(
         }
     }
 
-    attention.attend(tables, &mut scratch.cv);
+    // The convolution overwrites the GLU channels after attention. Borrow the
+    // interiors of its first two channels for scores, leaving their halos zero.
+    let halo = block.dw_w.len() / d / 2;
+    let (left, right) = scratch.glu.split_at_mut(frames + 2 * halo);
+    let scores = &mut left[halo..][..frames];
+    let (p, q) = scratch.probabilities.split_at_mut(attention.tp);
+    if let Some(mid) = split_rows(frames) {
+        let (top, bottom) = scratch.cv.split_at_mut(mid * d);
+        scratch.tile.parallel.join(
+            &mut || attention.attend(tables, 0, top, scores, p),
+            &mut || attention.attend(tables, mid, bottom, &mut right[halo..][..frames], q),
+        );
+    } else {
+        attention.attend(tables, 0, &mut scratch.cv, scores, p);
+    }
     for (rows, attended) in x
         .data
         .chunks_mut(ROW_BLOCK * d)
@@ -409,40 +426,34 @@ fn convolution(block: &Layer<'_>, x: &mut Frames, scratch: &mut Scratch, tables:
     let d = x.d;
     let kernel = block.dw_w.len() / d;
     let halo = kernel / 2;
-    let outputs = &mut scratch.glu[halo * d..][..x.rows * d];
-    for (rows, gated) in x
-        .data
-        .chunks(ROW_BLOCK * d)
-        .zip(outputs.chunks_mut(ROW_BLOCK * d))
-    {
+    let stride = x.rows + 2 * halo;
+    for (batch, rows) in x.data.chunks(ROW_BLOCK * d).enumerate() {
         let count = rows.len() / d;
         normalize_rows(&block.ln_conv, rows, d, &mut scratch.hb);
         scratch
             .tile
             .apply(&block.pw1, &scratch.hb, count, d, &mut scratch.h2);
-        for (out, pair) in gated
-            .chunks_exact_mut(d)
-            .zip(scratch.h2.chunks_exact(2 * d))
-        {
+        for (t, pair) in scratch.h2.chunks_exact(2 * d).take(count).enumerate() {
             let (values, gates) = pair.split_at(d);
-            for ((out, &value), &gate) in out.iter_mut().zip(values).zip(gates) {
+            let out = scratch.glu[halo + batch * ROW_BLOCK + t..]
+                .iter_mut()
+                .step_by(stride);
+            for ((out, &value), &gate) in out.zip(values).zip(gates) {
                 *out = value * tables.nsig(gate);
             }
         }
     }
 
-    // The rows outside the utterance stay zero, which pads the convolution.
-    for (t, out) in scratch.cv.chunks_exact_mut(d).take(x.rows).enumerate() {
-        out.copy_from_slice(block.dw_b);
-        let window = &scratch.glu[t * d..][..kernel * d];
-        for (weights, input) in block.dw_w.chunks_exact(d).zip(window.chunks_exact(d)) {
-            for ((out, &w), &x) in out.iter_mut().zip(weights).zip(input) {
-                *out += w * x;
-            }
-        }
-        for value in out.iter_mut() {
-            *value *= tables.nsig(*value);
-        }
+    let run = |first, out: &mut [f32]| depthwise(block, &scratch.glu, stride, first, out, tables);
+    if let Some(mid) = split_rows(x.rows) {
+        let split = mid.next_multiple_of(4);
+        let (top, bottom) = scratch.cv.split_at_mut(split * d);
+        scratch
+            .tile
+            .parallel
+            .join(&mut || run(0, top), &mut || run(split, bottom));
+    } else {
+        run(0, &mut scratch.cv);
     }
 
     for (rows, convolved) in x
@@ -455,6 +466,48 @@ fn convolution(block: &Layer<'_>, x: &mut Frames, scratch: &mut Scratch, tables:
             .apply(&block.pw2, convolved, rows.len() / d, d, &mut scratch.hb);
         for (x, &y) in rows.iter_mut().zip(&scratch.hb) {
             *x += y;
+        }
+    }
+}
+
+/// Convolves a slice of output frames, reusing each tap for four adjacent frames.
+fn depthwise(
+    block: &Layer<'_>,
+    glu: &[f32],
+    stride: usize,
+    first: usize,
+    output: &mut [f32],
+    tables: &Tables,
+) {
+    let d = block.dw_b.len();
+    let kernel = block.dw_w.len() / d;
+    let frames = output.len() / d;
+    for (j, (channel, weights)) in glu
+        .chunks_exact(stride)
+        .zip(block.dw_w.chunks_exact(kernel))
+        .enumerate()
+    {
+        let out = &mut output[j..];
+        let input = &channel[first..];
+        let bias = block.dw_b[j];
+        let bulk = frames / 4 * 4;
+        for t in (0..bulk).step_by(4) {
+            let mut sums = [bias; 4];
+            for (&w, samples) in weights.iter().zip(input[t..].array_windows::<4>()) {
+                for (sum, &v) in sums.iter_mut().zip(samples) {
+                    *sum += w * v;
+                }
+            }
+            for (dst, v) in out[t * d..].iter_mut().step_by(d).zip(sums) {
+                *dst = v * tables.nsig(v);
+            }
+        }
+        for (t, window) in (bulk..frames).zip(input[bulk..].windows(kernel)) {
+            let sum = weights
+                .iter()
+                .zip(window)
+                .fold(bias, |acc, (&w, &v)| acc + w * v);
+            out[t * d] = sum * tables.nsig(sum);
         }
     }
 }
@@ -530,7 +583,12 @@ mod tests {
         let tables = Tables::new();
         // The shortest audio that gives any output.
         let pcm = tone(320);
-        let mut x = subsample(&model, &features(&model, &pcm).unwrap(), &Sequential).unwrap();
+        let mut x = subsample(
+            &model,
+            &features(&model, &pcm, &Sequential).unwrap(),
+            &Sequential,
+        )
+        .unwrap();
         assert_eq!(x.rows, 1);
         let (_, pos) = positions(x.rows, x.d).unwrap();
         let mut scratch = Scratch::new(&model, x.rows, &Sequential).unwrap();

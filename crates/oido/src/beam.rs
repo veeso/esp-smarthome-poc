@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 
 use crate::lm::{LanguageModel, LmScratch};
 use crate::mathx::{expf, logf};
+use crate::parallel::Parallel;
 use crate::transcriber::{TranscribeError, zeroed};
 
 /// Largest beam width.
@@ -33,12 +34,6 @@ const MAX_NODES: usize = 16_384;
 
 /// Slots of the table that finds a child of a prefix; a power of two.
 const HASH_SLOTS: usize = 32_768;
-
-/// Language model states that can be alive at once.
-const STATE_SLOTS: usize = 2 * MAX_BEAM_WIDTH + 2;
-
-/// Candidates of one frame: each beam with a blank and every token twice.
-const MAX_CANDIDATES: usize = MAX_BEAM_WIDTH * (1 + 2 * MAX_TOP_K);
 
 /// Marks a missing prefix, slot, or token.
 const NONE: i32 = -1;
@@ -118,9 +113,9 @@ struct Candidate {
 struct States<'m> {
     lm: &'m LanguageModel<'m>,
     scratch: Box<LmScratch>,
-    /// `[STATE_SLOTS][hidden]`.
+    /// `[slots][hidden]`.
     hidden: Vec<f32>,
-    /// `[STATE_SLOTS][vocab]`.
+    /// `[slots][vocab]`.
     logp: Vec<f32>,
     free: Vec<usize>,
     /// Inputs and outputs of one batch of steps.
@@ -132,11 +127,18 @@ struct States<'m> {
 impl States<'_> {
     fn reset(&mut self) {
         self.free.clear();
-        self.free.extend((0..STATE_SLOTS).rev());
+        let slots = self.hidden.len() / self.lm.hidden_size();
+        self.free.extend((0..slots).rev());
     }
 
     /// Writes the state after `token` from `parent` into slot `out`, for each step.
-    fn step(&mut self, parents: &[i32], tokens: &[u32], outputs: &[usize]) {
+    fn step(
+        &mut self,
+        parents: &[i32],
+        tokens: &[u32],
+        outputs: &[usize],
+        parallel: &dyn Parallel,
+    ) {
         let width = self.lm.hidden_size();
         let vocab = self.lm.vocab_size();
         for (row, &parent) in self.batch_previous.chunks_exact_mut(width).zip(parents) {
@@ -152,6 +154,7 @@ impl States<'_> {
             &mut self.batch_hidden[..count * width],
             &mut self.batch_logp,
             &mut self.scratch,
+            parallel,
         );
         for (nth, &slot) in outputs.iter().enumerate() {
             self.hidden[slot * width..][..width]
@@ -211,27 +214,30 @@ impl<'m> BeamDecoder<'m> {
                 FALLBACK_BONUS,
             )
         });
+        let width = config.beam_width;
+        // The old beams and their replacements coexist during a frame.
+        let slots = 2 * width + 2;
         let states = match lm {
             Some(lm) => Some(States {
                 lm,
-                scratch: Box::new(LmScratch::new(lm, MAX_BEAM_WIDTH)?),
-                hidden: zeroed(STATE_SLOTS * lm.hidden_size())?,
-                logp: zeroed(STATE_SLOTS * lm.vocab_size())?,
-                free: Vec::with_capacity(STATE_SLOTS),
-                batch_previous: zeroed(MAX_BEAM_WIDTH * lm.hidden_size())?,
-                batch_hidden: zeroed(MAX_BEAM_WIDTH * lm.hidden_size())?,
-                batch_logp: zeroed(MAX_BEAM_WIDTH * lm.vocab_size())?,
+                scratch: Box::new(LmScratch::new(lm, width)?),
+                hidden: zeroed(slots * lm.hidden_size())?,
+                logp: zeroed(slots * lm.vocab_size())?,
+                free: Vec::with_capacity(slots),
+                batch_previous: zeroed(width * lm.hidden_size())?,
+                batch_hidden: zeroed(width * lm.hidden_size())?,
+                batch_logp: zeroed(width * lm.vocab_size())?,
             }),
             None => None,
         };
         let mut candidates = Vec::new();
         candidates
-            .try_reserve_exact(MAX_CANDIDATES)
+            .try_reserve_exact(width * (1 + 2 * config.top_k))
             .map_err(|_error| TranscribeError::OutOfMemory)?;
-        let mut decoder = Self {
+        Ok(Self {
             states,
             classes,
-            width: config.beam_width,
+            width,
             top_k: config.top_k,
             lm_weight,
             token_bonus,
@@ -245,13 +251,11 @@ impl<'m> BeamDecoder<'m> {
             }; MAX_BEAM_WIDTH],
             beam_count: 0,
             candidates,
-        };
-        decoder.reset();
-        Ok(decoder)
+        })
     }
 
     /// Starts a new utterance from the empty prefix.
-    pub(crate) fn reset(&mut self) {
+    pub(crate) fn reset(&mut self, parallel: &dyn Parallel) {
         self.node_count = 1;
         self.nodes[0] = Node {
             parent: NONE,
@@ -262,11 +266,14 @@ impl<'m> BeamDecoder<'m> {
         };
         self.children.fill(NONE);
         if let Some(states) = &mut self.states {
+            // The initial language-model step runs before the acoustic encoder.
+            #[cfg(target_feature = "esp32s3ops")]
+            crate::pie::enable();
             states.reset();
             if let Some(slot) = states.free.pop() {
                 // The last token of the language model begins a sentence.
                 let begin = states.lm.vocab_size() as u32 - 1;
-                states.step(&[NONE], &[begin], &[slot]);
+                states.step(&[NONE], &[begin], &[slot], parallel);
                 self.nodes[0].state = slot as i32;
             }
         }
@@ -281,7 +288,7 @@ impl<'m> BeamDecoder<'m> {
     /// Advances by one frame of log-probabilities with the blank at index 0.
     ///
     /// When `logp[0]` exceeds `ln(0.999)` no other value is read.
-    pub(crate) fn step(&mut self, logp: &[f32]) {
+    pub(crate) fn step(&mut self, logp: &[f32], parallel: &dyn Parallel) {
         if logp[0] > BLANK_SKIP {
             for beam in &mut self.beams[..self.beam_count] {
                 beam.blank = log_add(beam.blank, beam.token) + logp[0];
@@ -293,7 +300,7 @@ impl<'m> BeamDecoder<'m> {
         let old = self.beams;
         let old_count = self.beam_count;
         self.select();
-        self.update_states(&old[..old_count]);
+        self.update_states(&old[..old_count], parallel);
     }
 
     /// Collects every way to extend the beams by this frame.
@@ -435,7 +442,7 @@ impl<'m> BeamDecoder<'m> {
     }
 
     /// Computes the states of new beams and frees those of dropped ones.
-    fn update_states(&mut self, old: &[Beam]) {
+    fn update_states(&mut self, old: &[Beam], parallel: &dyn Parallel) {
         let Some(states) = &mut self.states else {
             return;
         };
@@ -460,7 +467,12 @@ impl<'m> BeamDecoder<'m> {
             count += 1;
         }
         if count > 0 {
-            states.step(&parents[..count], &tokens[..count], &outputs[..count]);
+            states.step(
+                &parents[..count],
+                &tokens[..count],
+                &outputs[..count],
+                parallel,
+            );
         }
         for (&owner, &slot) in owners.iter().zip(&outputs).take(count) {
             self.nodes[owner].state = slot as i32;
@@ -471,9 +483,7 @@ impl<'m> BeamDecoder<'m> {
             }
             let node = &mut self.nodes[dropped.node];
             if let Ok(slot) = usize::try_from(node.state) {
-                if states.free.len() < STATE_SLOTS {
-                    states.free.push(slot);
-                }
+                states.free.push(slot);
                 node.state = NONE;
             }
         }

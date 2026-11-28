@@ -205,17 +205,28 @@ impl Conv0Ring {
         for (out, (w, &bias)) in output.chunks_exact_mut(CONV0_COLUMNS).zip(weights) {
             out[0] = 0.0;
             out[CONV0_COLUMNS - 1] = 0.0;
-            for f in 0..CONV0_COLUMNS - 2 {
-                let mut acc = bias;
+            // Four neighboring positions share the same nine weights.
+            const { assert!((CONV0_COLUMNS - 2).is_multiple_of(4)) };
+            for (group, (dst, peak)) in out[1..CONV0_COLUMNS - 1]
+                .chunks_exact_mut(4)
+                .zip(maxima[1..CONV0_COLUMNS - 1].chunks_exact_mut(4))
+                .enumerate()
+            {
+                let mut acc = [bias; 4];
                 for (line, w) in input.iter().zip(w.chunks_exact(TAPS)) {
-                    for (&x, &weight) in line[2 * f..][..TAPS].iter().zip(w) {
-                        acc += weight * x;
+                    let samples = &line[8 * group..][..9];
+                    for (tap, &weight) in w.iter().enumerate() {
+                        for (lane, sum) in acc.iter_mut().enumerate() {
+                            *sum += weight * samples[tap + 2 * lane];
+                        }
                     }
                 }
-                let value = if acc > 0.0 { acc } else { 0.0 };
-                out[1 + f] = value;
-                if value > maxima[1 + f] {
-                    maxima[1 + f] = value;
+                for ((dst, peak), sum) in dst.iter_mut().zip(peak).zip(acc) {
+                    let value = if sum > 0.0 { sum } else { 0.0 };
+                    *dst = value;
+                    if value > *peak {
+                        *peak = value;
+                    }
                 }
             }
         }

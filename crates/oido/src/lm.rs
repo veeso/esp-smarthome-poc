@@ -9,6 +9,7 @@ use core::fmt;
 use crate::aligned::AlignedBuffer;
 use crate::mathx::{Tables, logf};
 use crate::model::{Cursor, Truncated, size};
+use crate::parallel::Parallel;
 use crate::quant::{QLinear, quant_rows};
 use crate::transcriber::{TranscribeError, zeroed};
 
@@ -168,6 +169,7 @@ impl<'a> LanguageModel<'a> {
         next: &mut [f32],
         logp: &mut [f32],
         scratch: &mut LmScratch,
+        parallel: &dyn Parallel,
     ) {
         let rows = tokens.len();
         if rows == 0 {
@@ -192,6 +194,7 @@ impl<'a> LanguageModel<'a> {
             rows,
             embedding_size,
             &mut scratch.input_gates,
+            parallel,
         );
         scratch.tile.apply(
             &self.recurrent,
@@ -199,6 +202,7 @@ impl<'a> LanguageModel<'a> {
             rows,
             hidden,
             &mut scratch.hidden_gates,
+            parallel,
         );
 
         let tables = &scratch.tables;
@@ -220,7 +224,9 @@ impl<'a> LanguageModel<'a> {
         }
 
         let logp = &mut logp[..rows * self.vocab];
-        scratch.tile.apply(&self.output, next, rows, hidden, logp);
+        scratch
+            .tile
+            .apply(&self.output, next, rows, hidden, logp, parallel);
         for row in logp.chunks_exact_mut(self.vocab) {
             let mut max = row[0];
             for &value in &row[1..] {
@@ -259,7 +265,15 @@ struct LmTile {
 }
 
 impl LmTile {
-    fn apply(&mut self, linear: &QLinear<'_>, x: &[f32], rows: usize, width: usize, y: &mut [f32]) {
+    fn apply(
+        &mut self,
+        linear: &QLinear<'_>,
+        x: &[f32],
+        rows: usize,
+        width: usize,
+        y: &mut [f32],
+        parallel: &dyn Parallel,
+    ) {
         quant_rows(
             x,
             rows,
@@ -270,7 +284,7 @@ impl LmTile {
             linear.kp,
             &mut self.xs,
         );
-        linear.forward(&self.xq, self.ldq, &self.xs, rows, y, linear.n);
+        linear.forward_on(parallel, &self.xq, self.ldq, &self.xs, rows, y, linear.n);
     }
 }
 
@@ -344,7 +358,14 @@ mod tests {
         let mut scratch = LmScratch::new(&lm, tokens.len()).unwrap();
         let mut h = vec![0.0; previous.len()];
         let mut logp = vec![0.0; tokens.len() * lm.vocab_size()];
-        lm.steps(tokens, previous, &mut h, &mut logp, &mut scratch);
+        lm.steps(
+            tokens,
+            previous,
+            &mut h,
+            &mut logp,
+            &mut scratch,
+            &crate::parallel::tests::Threads,
+        );
         let (expected_h, expected_logp) = reference.steps(tokens, previous);
         let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
         assert_eq!(bits(&h), bits(&expected_h));
