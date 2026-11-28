@@ -17,12 +17,18 @@ const HANG_BLOCKS: usize = 40;
 /// Speech blocks below which a burst is a click, not an utterance.
 const MIN_VOICED_BLOCKS: usize = 10;
 
-/// Thresholds of the speech detector, as energy over the noise floor.
+/// Thresholds of the speech detector.
+///
+/// A block is speech when its energy exceeds both a ratio of the noise floor
+/// and an absolute least energy. The energy is the mean square of the samples
+/// before the gain, with full scale at 1, so `1e-4` is -40 dBFS.
 ///
 /// The defaults are those of the C engine. Noisy rooms and microphones may
 /// need stricter thresholds: the noise floor follows the quietest moments of
 /// the noise, so noise that wavers by more than the stay ratio holds an
-/// utterance open until it reaches its capacity.
+/// utterance open until it reaches its capacity. In a quiet room the floor
+/// sinks so low that the ratios alone let faint noise start and hold speech;
+/// the least energies set how loud speech must be in any case.
 ///
 /// # Examples
 ///
@@ -34,6 +40,7 @@ const MIN_VOICED_BLOCKS: usize = 10;
 ///     ..SegmenterConfig::default()
 /// };
 /// assert_eq!(config.start_ratio, 8.0);
+/// assert_eq!(config.start_energy, 1e-8);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SegmenterConfig {
@@ -41,6 +48,10 @@ pub struct SegmenterConfig {
     pub start_ratio: f32,
     /// Energy ratio that keeps speech going; the default 3 is 4.8 dB.
     pub stay_ratio: f32,
+    /// Least energy that starts speech; the default `1e-8` is -80 dBFS.
+    pub start_energy: f32,
+    /// Least energy that keeps speech going; the default `1e-8` is -80 dBFS.
+    pub stay_energy: f32,
 }
 
 impl Default for SegmenterConfig {
@@ -48,6 +59,8 @@ impl Default for SegmenterConfig {
         Self {
             start_ratio: 8.0,
             stay_ratio: 3.0,
+            start_energy: 1e-8,
+            stay_energy: 1e-8,
         }
     }
 }
@@ -232,12 +245,12 @@ impl<'b> Segmenter<'b> {
         if self.noise_floor < 1e-9 {
             self.noise_floor = 1e-9;
         }
-        let ratio = if self.speech {
-            self.config.stay_ratio
+        let (ratio, least) = if self.speech {
+            (self.config.stay_ratio, self.config.stay_energy)
         } else {
-            self.config.start_ratio
+            (self.config.start_ratio, self.config.start_energy)
         };
-        let voiced = energy > 1e-8 && energy > ratio * self.noise_floor;
+        let voiced = energy > least && energy > ratio * self.noise_floor;
         if voiced {
             // Slow gain control towards about -20 dBFS.
             let level = libm::sqrtf(energy) * self.gain;
@@ -407,6 +420,45 @@ mod tests {
         assert!(started(SegmenterConfig::default()));
         assert!(!started(SegmenterConfig {
             start_ratio: 16.0,
+            ..SegmenterConfig::default()
+        }));
+    }
+
+    #[test]
+    fn should_ignore_a_burst_below_the_start_energy() {
+        // Far above the start ratio over near silence, but at about -50 dBFS.
+        let quiet = square(1);
+        let burst = square(100);
+        let started = |config: SegmenterConfig| {
+            let mut buffer = vec![0; 32_000];
+            let mut segmenter = Segmenter::with_config(&mut buffer, config);
+            feed(&mut segmenter, &quiet, 20);
+            segmenter.feed(&burst) == SegmentEvent::SpeechStarted
+        };
+        assert!(started(SegmenterConfig::default()));
+        assert!(!started(SegmenterConfig {
+            start_energy: 1e-4,
+            ..SegmenterConfig::default()
+        }));
+    }
+
+    #[test]
+    fn should_end_in_noise_above_the_stay_ratio_only_with_a_stay_energy() {
+        // The noise is far above the stay ratio over near silence, but at
+        // about -60 dBFS.
+        let quiet = square(1);
+        let noise = square(30);
+        let ended = |config: SegmenterConfig| {
+            let mut buffer = vec![0; 16_000 * 10];
+            let mut segmenter = Segmenter::with_config(&mut buffer, config);
+            feed(&mut segmenter, &quiet, 20);
+            feed(&mut segmenter, &LOUD, 20);
+            // Within 1 s, before the floor creeps up to the noise.
+            feed(&mut segmenter, &noise, 50).contains(&SegmentEvent::UtteranceReady)
+        };
+        assert!(!ended(SegmenterConfig::default()));
+        assert!(ended(SegmenterConfig {
+            stay_energy: 1e-5,
             ..SegmenterConfig::default()
         }));
     }
