@@ -6,7 +6,7 @@ use core::fmt;
 
 use embassy_time::Instant;
 use log::{info, warn};
-use oido::{BeamConfig, Decoding, LanguageModel, Model, Transcriber};
+use oido::{BeamConfig, Decoding, LanguageModel, Model, Parallel, Transcriber};
 
 static MODEL: &oido::Aligned<[u8]> = oido::include_aligned_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -30,14 +30,14 @@ impl fmt::Debug for Stt {
 }
 
 impl Stt {
-    /// Parses the models and sets up the beam search.
+    /// Parses the models and sets up the beam search on `parallel`.
     ///
     /// Must be called once, because the models live as long as the program.
     ///
     /// # Panics
     ///
     /// Panics when a model is invalid or the decoder does not fit in the heap.
-    pub fn load() -> Self {
+    pub fn load(parallel: &'static dyn Parallel) -> Self {
         let model: &'static Model<'static> = Box::leak(Box::new(
             Model::parse(&MODEL.0).unwrap_or_else(|error| failed(&error)),
         ));
@@ -48,7 +48,9 @@ impl Stt {
             language_model: Some(language_model),
             config: BeamConfig::default(),
         };
-        let transcriber = Transcriber::new(model, decoding).unwrap_or_else(|error| failed(&error));
+        let transcriber = Transcriber::new(model, decoding)
+            .unwrap_or_else(|error| failed(&error))
+            .with_parallel(parallel);
         info!("speech engine ready");
         Self { transcriber }
     }

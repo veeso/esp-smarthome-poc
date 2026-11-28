@@ -27,6 +27,7 @@ libm = { version = "0.2", default-features = false }
 log = "0.4"
 oido = { path = "crates/oido" }
 oido-reference = { path = "crates/oido-reference" }
+static_cell = "2"
 
 [workspace.lints.rust]
 ambiguous_negative_literals = "warn"

@@ -11,6 +11,7 @@
     reason = "the expansion of esp_rtos::main forwards the unused spawner"
 )]
 
+mod cores;
 mod heap;
 mod mic;
 mod stt;
@@ -27,6 +28,7 @@ use esp_hal::timer::timg::TimerGroup;
 use log::{info, warn};
 use oido::{BLOCK_SAMPLES, PREROLL_SAMPLES, SegmentEvent, Segmenter, SegmenterConfig};
 
+use self::cores::SecondCore;
 use self::mic::{Mic, MicError};
 use self::stt::Stt;
 use crate::pcm::HighPass;
@@ -87,6 +89,10 @@ async fn main(_spawner: Spawner) -> ! {
     info!("PSRAM: {psram_bytes} bytes");
     let timers = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timers.timer0, peripherals.FROM_CPU_INTR0);
+    let second_core: &'static SecondCore = Box::leak(Box::new(SecondCore::start(
+        peripherals.CPU_CTRL,
+        peripherals.FROM_CPU_INTR1,
+    )));
 
     // The green LED, active high.
     let led = Output::new(peripherals.GPIO11, Level::Low, OutputConfig::default());
@@ -111,7 +117,10 @@ async fn main(_spawner: Spawner) -> ! {
         }
     }
 
-    let mut stt = Stt::load();
+    // The models keep their buffers for good, so those go to PSRAM.
+    let reserve = heap::InternalReserve::take();
+    let mut stt = Stt::load(second_core);
+    drop(reserve);
     let text = stt.transcribe(&clip);
     info!("self-test transcript: {text:?}");
     drop(clip);

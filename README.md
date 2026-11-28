@@ -131,10 +131,11 @@ Then talk to it:
 3. Say your command. It has to start within 10 s and may last up to 30 s.
 4. The LED goes out when you stop speaking, and the transcript follows.
 
-The board takes a little longer than the audio lasts: on the N16R8, about
-1.2 to 1.4 seconds of work for each second of audio. Expect a wait of a few
-seconds after “smart home”, and a longer one after a long command. The `RTF`
-value in the log is the ratio of processing time to audio time.
+The board transcribes about as fast as the audio lasts: on the N16R8, about
+1.0 to 1.2 seconds of work for each second of audio, on both cores. Expect a
+wait of a few seconds after “smart home”, and a longer one after a long
+command. The `RTF` value in the log is the ratio of processing time to audio
+time.
 
 A session looks like this, with the sizes and timings left out:
 

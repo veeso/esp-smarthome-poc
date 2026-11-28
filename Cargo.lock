@@ -1269,6 +1269,7 @@ dependencies = [
  "esp-rtos",
  "log",
  "oido",
+ "static_cell",
 ]
 
 [[package]]
