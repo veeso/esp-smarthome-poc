@@ -62,9 +62,16 @@ const fn utterance_capacity(millis: u64) -> usize {
 /// by about 5 dB and has clicks of 13 dB. Speech starts 12 dB over the noise
 /// floor, so that such clicks start no utterance, and goes on while 7 dB over
 /// it, so that the noise does not hold the utterance open.
+///
+/// In a quiet room the noise sits at about -62 dBFS with clicks up to
+/// -45 dBFS, while speech at arm's length peaks at -34 to -28 dBFS. The ratios
+/// alone then let the noise start speech and hold it for seconds, so speech
+/// must also start above -45 dBFS and stay above -50 dBFS.
 const SEGMENTER_CONFIG: SegmenterConfig = SegmenterConfig {
     start_ratio: 16.0,
     stay_ratio: 5.0,
+    start_energy: 3.162e-5,
+    stay_energy: 1e-5,
 };
 
 /// Longest wait for a block, which arrives every 20 ms.
