@@ -17,11 +17,40 @@ const HANG_BLOCKS: usize = 40;
 /// Speech blocks below which a burst is a click, not an utterance.
 const MIN_VOICED_BLOCKS: usize = 10;
 
-/// Energy over the noise floor that starts speech (9 dB).
-const START_RATIO: f32 = 8.0;
+/// Thresholds of the speech detector, as energy over the noise floor.
+///
+/// The defaults are those of the C engine. Noisy rooms and microphones may
+/// need stricter thresholds: the noise floor follows the quietest moments of
+/// the noise, so noise that wavers by more than the stay ratio holds an
+/// utterance open until it reaches its capacity.
+///
+/// # Examples
+///
+/// ```
+/// use oido::SegmenterConfig;
+///
+/// let config = SegmenterConfig {
+///     stay_ratio: 5.0,
+///     ..SegmenterConfig::default()
+/// };
+/// assert_eq!(config.start_ratio, 8.0);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SegmenterConfig {
+    /// Energy ratio that starts speech; the default 8 is 9 dB.
+    pub start_ratio: f32,
+    /// Energy ratio that keeps speech going; the default 3 is 4.8 dB.
+    pub stay_ratio: f32,
+}
 
-/// Energy over the noise floor that keeps speech going (4.8 dB).
-const STAY_RATIO: f32 = 3.0;
+impl Default for SegmenterConfig {
+    fn default() -> Self {
+        Self {
+            start_ratio: 8.0,
+            stay_ratio: 3.0,
+        }
+    }
+}
 
 /// What one block changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +81,7 @@ pub enum SegmentEvent {
 /// ```
 pub struct Segmenter<'b> {
     buffer: &'b mut [i16],
+    config: SegmenterConfig,
     capacity: usize,
     len: usize,
     gain: f32,
@@ -77,11 +107,20 @@ impl fmt::Debug for Segmenter<'_> {
 
 impl<'b> Segmenter<'b> {
     /// A segmenter whose utterances fill at most `buffer`.
+    ///
+    /// It detects speech with the thresholds of the C engine.
     #[must_use]
     pub fn new(buffer: &'b mut [i16]) -> Self {
+        Self::with_config(buffer, SegmenterConfig::default())
+    }
+
+    /// A segmenter whose utterances fill at most `buffer`, with `config`.
+    #[must_use]
+    pub fn with_config(buffer: &'b mut [i16], config: SegmenterConfig) -> Self {
         let capacity = buffer.len();
         let mut segmenter = Self {
             buffer,
+            config,
             capacity,
             len: 0,
             gain: 0.0,
@@ -193,7 +232,11 @@ impl<'b> Segmenter<'b> {
         if self.noise_floor < 1e-9 {
             self.noise_floor = 1e-9;
         }
-        let ratio = if self.speech { STAY_RATIO } else { START_RATIO };
+        let ratio = if self.speech {
+            self.config.stay_ratio
+        } else {
+            self.config.start_ratio
+        };
         let voiced = energy > 1e-8 && energy > ratio * self.noise_floor;
         if voiced {
             // Slow gain control towards about -20 dBFS.
@@ -327,6 +370,45 @@ mod tests {
         segmenter.restart(32_000);
         assert_eq!(segmenter.feed(&NOISE), SegmentEvent::Idle);
         assert_eq!(segmenter.utterance().len(), BLOCK_SAMPLES);
+    }
+
+    #[test]
+    fn should_end_in_wavering_noise_only_with_a_stricter_stay_ratio() {
+        // The louder noise blocks have four times the energy of the quiet
+        // ones: above the default stay ratio, below the start ratio.
+        let wavering: Vec<i16> = [square(30), square(60)].concat();
+        let ended = |config: SegmenterConfig| {
+            let mut buffer = vec![0; 16_000 * 10];
+            let mut segmenter = Segmenter::with_config(&mut buffer, config);
+            feed(&mut segmenter, &NOISE, 20);
+            feed(&mut segmenter, &LOUD, 20);
+            wavering
+                .repeat(100)
+                .chunks(BLOCK_SAMPLES)
+                .any(|block| segmenter.feed(block) == SegmentEvent::UtteranceReady)
+        };
+        assert!(!ended(SegmenterConfig::default()));
+        assert!(ended(SegmenterConfig {
+            stay_ratio: 5.0,
+            ..SegmenterConfig::default()
+        }));
+    }
+
+    #[test]
+    fn should_ignore_a_burst_below_a_stricter_start_ratio() {
+        // Ten times the energy of the noise: above the default start ratio.
+        let burst = square(95);
+        let started = |config: SegmenterConfig| {
+            let mut buffer = vec![0; 32_000];
+            let mut segmenter = Segmenter::with_config(&mut buffer, config);
+            feed(&mut segmenter, &NOISE, 20);
+            segmenter.feed(&burst) == SegmentEvent::SpeechStarted
+        };
+        assert!(started(SegmenterConfig::default()));
+        assert!(!started(SegmenterConfig {
+            start_ratio: 16.0,
+            ..SegmenterConfig::default()
+        }));
     }
 
     #[test]

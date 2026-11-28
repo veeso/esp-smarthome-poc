@@ -89,7 +89,7 @@ pub use lm::{LanguageModel, LanguageModelError};
 #[doc(inline)]
 pub use model::{Model, ModelConfig, ModelError};
 #[doc(inline)]
-pub use segment::{BLOCK_SAMPLES, PREROLL_SAMPLES, SegmentEvent, Segmenter};
+pub use segment::{BLOCK_SAMPLES, PREROLL_SAMPLES, SegmentEvent, Segmenter, SegmenterConfig};
 #[doc(inline)]
 pub use transcriber::{Decoding, TranscribeError, Transcriber};
 
