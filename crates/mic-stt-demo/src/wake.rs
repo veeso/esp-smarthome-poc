@@ -22,20 +22,41 @@ const MAX_LETTERS: usize = TARGET.len() + MAX_EDITS;
 /// Adjacent words that are joined into a candidate, as in “smar at home”.
 const MAX_WORDS: usize = 3;
 
+/// Words of the phrase that wake the demo on their own in a short transcript.
+const KEYWORDS: [&[u8]; 2] = [b"smart", b"home"];
+
+/// Most words a transcript may have for a single keyword to wake the demo.
+const MAX_SHORT_WORDS: usize = 4;
+
 /// Tells whether `transcript` contains the wake phrase.
 ///
-/// A single word must be `smarthome`. Two or three adjacent words, joined,
-/// may differ from it by up to two letter edits, as in “smart ham” or
+/// A transcript of at most four words matches when one of them is `smart` or
+/// `home`, as in “it's mark home”, because the model often mangles only one
+/// half of the phrase.
+///
+/// Otherwise, a single word must be `smarthome`. Two or three adjacent words,
+/// joined, may differ from it by up to two letter edits, as in “smart ham” or
 /// “sm at home”. A single word gets no such leeway, so that words such as
 /// “smartphone” do not wake the demo.
 pub fn is_wake_phrase(transcript: &str) -> bool {
-    let words = transcript
-        .split(|c: char| !c.is_ascii_alphabetic())
-        .filter(|word| !word.is_empty());
+    let words = || {
+        transcript
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .filter(|word| !word.is_empty())
+    };
+    if words().count() <= MAX_SHORT_WORDS
+        && words().any(|word| {
+            KEYWORDS
+                .iter()
+                .any(|keyword| word.as_bytes().eq_ignore_ascii_case(keyword))
+        })
+    {
+        return true;
+    }
 
     // The words before the current one, the nearest first; empty when absent.
     let mut previous = [Word::EMPTY; MAX_WORDS - 1];
-    for word in words {
+    for word in words() {
         let Some(word) = Word::new(word) else {
             // A word too long to be part of a match separates its neighbors.
             previous = [Word::EMPTY; MAX_WORDS - 1];
@@ -153,6 +174,16 @@ mod tests {
             "smart he",
             "smar at home",
             "sm at home",
+            "It's mark home",
+            // A short transcript that holds either word.
+            "smart",
+            "home",
+            "Home.",
+            "at home",
+            "go home",
+            "smart watch",
+            "the smart thing",
+            "it is my home",
         ] {
             assert!(is_wake_phrase(t), "{t:?} should match");
         }
@@ -165,16 +196,13 @@ mod tests {
             "   ",
             "hello",
             "turn on the lamp",
-            "smart",
-            "home",
-            "at home",
             "smartphone",
-            "smart watch",
-            "go home",
+            "homes",
             "some time",
-            "smart and the home",
+            "smart and the home too",
+            "please turn the lamp on when I get home",
             "smarthomesmarthome",
-            "smart supercalifragilisticexpialidocious home",
+            "so smart supercalifragilisticexpialidocious home now",
             "家",
         ] {
             assert!(!is_wake_phrase(t), "{t:?} should not match");
