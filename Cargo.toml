@@ -34,6 +34,8 @@ missing_debug_implementations = "warn"
 redundant_imports = "warn"
 redundant_lifetimes = "warn"
 trivial_numeric_casts = "warn"
+# The ESP32-S3 vector unit, which the computer toolchain does not know.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_feature, values("esp32s3ops"))'] }
 unsafe_op_in_unsafe_fn = "warn"
 unused_lifetimes = "warn"
 

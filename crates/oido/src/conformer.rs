@@ -5,11 +5,12 @@
 
 use alloc::vec::Vec;
 
+use crate::aligned::AlignedBuffer;
 use crate::frontend::Frames;
 use crate::mathx::{NEXP_STEPS, Tables, rne};
 use crate::model::{Layer, LayerNorm, Model};
 use crate::posenc::QuantRows;
-use crate::quant::{QLinear, quant_rows, quant_vec};
+use crate::quant::{QLinear, dot, quant_rows, quant_vec};
 use crate::transcriber::{TranscribeError, zeroed};
 
 /// Rows that one pass of a position-wise module takes.
@@ -44,7 +45,7 @@ impl Scratch {
         let ldq = ff.max(2 * d).next_multiple_of(32);
         Ok(Self {
             tile: Tile {
-                xq: zeroed(ROW_BLOCK * ldq)?,
+                xq: AlignedBuffer::zeroed(ROW_BLOCK * ldq)?,
                 ldq,
                 xs: [0.0; ROW_BLOCK],
             },
@@ -68,7 +69,7 @@ impl Scratch {
 /// Quantized activations of up to one row block.
 #[derive(Debug)]
 struct Tile {
-    xq: Vec<i8>,
+    xq: AlignedBuffer,
     ldq: usize,
     xs: [f32; ROW_BLOCK],
 }
@@ -102,15 +103,15 @@ struct Attention {
     /// `frames` rounded up to 16.
     tp: usize,
     /// Queries with the content bias, `[heads][frames][dhp]`.
-    qu: Vec<i8>,
+    qu: AlignedBuffer,
     /// Queries with the position bias, `[heads][frames][dhp]`.
-    qv: Vec<i8>,
+    qv: AlignedBuffer,
     /// Keys, `[heads][frames][dhp]`.
-    keys: Vec<i8>,
+    keys: AlignedBuffer,
     /// Values transposed, `[heads][dh][tp]`.
-    values: Vec<i8>,
+    values: AlignedBuffer,
     /// Positional projections, `[heads][2 * frames - 1][dhp]`.
-    positions: Vec<i8>,
+    positions: AlignedBuffer,
     qu_scales: Vec<f32>,
     qv_scales: Vec<f32>,
     key_scales: Vec<f32>,
@@ -118,7 +119,7 @@ struct Attention {
     position_scales: Vec<f32>,
     /// Scores, then probabilities, of one query.
     scores: Vec<f32>,
-    probabilities: Vec<i8>,
+    probabilities: AlignedBuffer,
 }
 
 impl Attention {
@@ -132,18 +133,18 @@ impl Attention {
             dhp,
             frames,
             tp,
-            qu: zeroed(heads * frames * dhp)?,
-            qv: zeroed(heads * frames * dhp)?,
-            keys: zeroed(heads * frames * dhp)?,
-            values: zeroed(heads * dh * tp)?,
-            positions: zeroed(heads * rows * dhp)?,
+            qu: AlignedBuffer::zeroed(heads * frames * dhp)?,
+            qv: AlignedBuffer::zeroed(heads * frames * dhp)?,
+            keys: AlignedBuffer::zeroed(heads * frames * dhp)?,
+            values: AlignedBuffer::zeroed(heads * dh * tp)?,
+            positions: AlignedBuffer::zeroed(heads * rows * dhp)?,
             qu_scales: zeroed(heads * frames)?,
             qv_scales: zeroed(heads * frames)?,
             key_scales: zeroed(heads * frames)?,
             value_scales: zeroed(heads * frames)?,
             position_scales: zeroed(heads * rows)?,
             scores: zeroed(tp)?,
-            probabilities: zeroed(tp)?,
+            probabilities: AlignedBuffer::zeroed(tp)?,
         })
     }
 
@@ -257,14 +258,6 @@ fn add(x: &[f32], bias: &[f32], out: &mut [f32]) {
 
 /// Widest attention head that [`Attention::store`] supports.
 pub(crate) const MAX_HEAD: usize = 64;
-
-#[inline]
-fn dot(a: &[i8], b: &[i8]) -> i32 {
-    a.iter()
-        .zip(b)
-        .map(|(&a, &b)| i32::from(a) * i32::from(b))
-        .sum()
-}
 
 /// Runs one conformer block over `x` in place.
 pub(crate) fn layer(

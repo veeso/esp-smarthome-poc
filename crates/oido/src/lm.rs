@@ -6,6 +6,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::aligned::AlignedBuffer;
 use crate::mathx::{Tables, logf};
 use crate::model::{Cursor, Truncated, size};
 use crate::quant::{QLinear, quant_rows};
@@ -252,7 +253,7 @@ pub(crate) struct LmScratch {
 /// Quantized activations of one batch.
 #[derive(Debug)]
 struct LmTile {
-    xq: Vec<i8>,
+    xq: AlignedBuffer,
     ldq: usize,
     xs: Vec<f32>,
 }
@@ -279,7 +280,7 @@ impl LmScratch {
         Ok(Self {
             tables: Tables::new(),
             tile: LmTile {
-                xq: zeroed(batch * ldq)?,
+                xq: AlignedBuffer::zeroed(batch * ldq)?,
                 ldq,
                 xs: zeroed(batch)?,
             },

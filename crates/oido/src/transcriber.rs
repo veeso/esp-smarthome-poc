@@ -179,6 +179,8 @@ fn encode(
     pcm: &[i16],
     on_row: &mut dyn FnMut(&[f32]),
 ) -> Result<(), TranscribeError> {
+    #[cfg(target_feature = "esp32s3ops")]
+    crate::pie::enable();
     let features = features(model, pcm)?;
     if features.frames == 0 {
         return Ok(());

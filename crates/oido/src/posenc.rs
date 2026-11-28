@@ -5,6 +5,7 @@
 
 use alloc::vec::Vec;
 
+use crate::aligned::AlignedBuffer;
 use crate::quant::quant_rows;
 use crate::transcriber::{TranscribeError, zeroed};
 
@@ -16,7 +17,7 @@ const ANCHOR_ROWS: usize = 64;
 pub(crate) struct QuantRows {
     pub rows: usize,
     pub kp: usize,
-    pub data: Vec<i8>,
+    pub data: AlignedBuffer,
     pub scales: Vec<f32>,
 }
 
@@ -48,7 +49,7 @@ pub(crate) fn positions(frames: usize, d: usize) -> Result<(Vec<f32>, QuantRows)
     }
 
     let kp = d.next_multiple_of(16);
-    let mut data = zeroed::<i8>(rows * kp)?;
+    let mut data = AlignedBuffer::zeroed(rows * kp)?;
     let mut scales = zeroed::<f32>(rows)?;
     quant_rows(&pe, rows, d, d, &mut data, kp, kp, &mut scales);
     Ok((

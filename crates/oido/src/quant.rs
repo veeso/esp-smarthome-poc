@@ -14,6 +14,22 @@ const UNPACKED: usize = 32;
 /// Rows that share one pass over the weights.
 const ROW_BLOCK: usize = 64;
 
+/// Widest int8 input that is summed in one piece.
+///
+/// Wider rows, such as those of the front-end projection, are summed in
+/// slices so that a slice of [`ROW_BLOCK`] rows stays in the data cache while
+/// every weight row passes over it.
+const SPLIT_ABOVE: usize = 1_024;
+
+/// Inputs of one slice, at most: 64 rows of them fill 32 KB.
+const SLICE_INPUTS: usize = 512;
+
+/// Widest input of a blocked layer whose tile unpacks on the stack.
+///
+/// The model's widest is 704. Wider layers take the slower path that unpacks
+/// as it goes.
+const MAX_UNPACKED_INPUTS: usize = 768;
+
 /// Quantizes `x` symmetrically to int8, zero-pads `xq`, and returns the scale.
 pub(crate) fn quant_vec(x: &[f32], xq: &mut [i8]) -> f32 {
     let mut max = 0.0f32;
@@ -95,6 +111,7 @@ impl QLinear<'_> {
         ldy: usize,
     ) {
         match self.layout {
+            Layout::Int8 if self.kp > SPLIT_ABOVE => self.forward_split(xq, ldq, xs, rows, y, ldy),
             Layout::Int8 => {
                 let weights: &[i8] = bytemuck::cast_slice(self.weights);
                 for n in 0..self.n {
@@ -129,7 +146,81 @@ impl QLinear<'_> {
         }
     }
 
+    /// The int8 layout for wide inputs, in slices of [`ROW_BLOCK`] rows.
+    fn forward_split(
+        &self,
+        xq: &[i8],
+        ldq: usize,
+        xs: &[f32],
+        rows: usize,
+        y: &mut [f32],
+        ldy: usize,
+    ) {
+        let weights: &[i8] = bytemuck::cast_slice(self.weights);
+        // Equal slices, each a multiple of 32 inputs.
+        let slices = self.kp.div_ceil(SLICE_INPUTS);
+        let slice = self.kp.div_ceil(slices).next_multiple_of(32);
+        for first_output in (0..self.n).step_by(TILE) {
+            let outputs = TILE.min(self.n - first_output);
+            for first_row in (0..rows).step_by(ROW_BLOCK) {
+                let count = ROW_BLOCK.min(rows - first_row);
+                let mut acc = [[0i32; TILE]; ROW_BLOCK];
+                for first_input in (0..self.kp).step_by(slice) {
+                    let inputs = slice.min(self.kp - first_input);
+                    for j in 0..outputs {
+                        let w = &weights[(first_output + j) * self.kp + first_input..][..inputs];
+                        for (t, acc) in acc.iter_mut().enumerate().take(count) {
+                            let x = &xq[(first_row + t) * ldq + first_input..][..inputs];
+                            acc[j] += dot(x, w);
+                        }
+                    }
+                }
+                for (t, acc) in acc.iter().enumerate().take(count) {
+                    let row = first_row + t;
+                    let out = &mut y[row * ldy + first_output..][..outputs];
+                    for (j, (value, &sum)) in out.iter_mut().zip(acc).enumerate() {
+                        *value = self.output(first_output + j, sum, xs[row]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The blocked layout, one tile of 16 outputs at a time.
+    ///
+    /// Each tile is unpacked once, then each row is multiplied with it, on the
+    /// vector unit where there is one.
     fn forward_blocked(
+        &self,
+        xq: &[i8],
+        ldq: usize,
+        xs: &[f32],
+        rows: usize,
+        y: &mut [f32],
+        ldy: usize,
+    ) {
+        if self.kp > MAX_UNPACKED_INPUTS {
+            self.forward_blocked_streaming(xq, ldq, xs, rows, y, ldy);
+            return;
+        }
+        let mut unpacked = UnpackedTile([0; MAX_UNPACKED_INPUTS * TILE + TILE]);
+        let tile_bytes = self.kp * TILE / 2;
+        for first_output in (0..self.n).step_by(TILE) {
+            let packed = &self.weights[first_output / TILE * tile_bytes..][..tile_bytes];
+            unpacked.fill(packed);
+            for row in 0..rows {
+                let mut acc = [0i32; TILE];
+                unpacked.dot(&xq[row * ldq..][..self.kp], &mut acc);
+                let out = &mut y[row * ldy + first_output..][..TILE];
+                for (j, (value, &sum)) in out.iter_mut().zip(&acc).enumerate() {
+                    *value = self.output(first_output + j, sum, xs[row]);
+                }
+            }
+        }
+    }
+
+    /// The blocked layout, unpacking 16 inputs of a tile at a time.
+    fn forward_blocked_streaming(
         &self,
         xq: &[i8],
         ldq: usize,
@@ -181,8 +272,65 @@ impl QLinear<'_> {
     }
 }
 
+/// One tile of the blocked layout, unpacked to `[kp][16]` int8 weights.
+///
+/// The 16 bytes after the last row are read by the vector loop, never used.
+#[repr(C, align(16))]
+struct UnpackedTile([i8; MAX_UNPACKED_INPUTS * TILE + TILE]);
+
+impl UnpackedTile {
+    /// Unpacks `packed`, whose lines of 16 bytes hold two inputs of each output.
+    fn fill(&mut self, packed: &[u8]) {
+        for (rows, line) in self
+            .0
+            .chunks_exact_mut(2 * TILE)
+            .zip(packed.chunks_exact(TILE))
+        {
+            let (even, odd) = rows.split_at_mut(TILE);
+            for ((even, odd), &byte) in even.iter_mut().zip(odd).zip(line) {
+                *even = low_nibble(byte);
+                *odd = high_nibble(byte);
+            }
+        }
+    }
+
+    /// Adds `x · row[k]` over the inputs `k` of `x` to the 16 sums of `acc`.
+    fn dot(&self, x: &[i8], acc: &mut [i32; TILE]) {
+        #[cfg(target_feature = "esp32s3ops")]
+        if x.as_ptr().addr().is_multiple_of(16) {
+            for (pass, x) in x.chunks(crate::pie::PASS_INPUTS).enumerate() {
+                let tile = &self.0[pass * crate::pie::PASS_INPUTS * TILE..];
+                crate::pie::dot_tile_pass(tile, x, acc);
+            }
+            return;
+        }
+        for (&x, weights) in x.iter().zip(self.0.chunks_exact(TILE)) {
+            let x = i32::from(x);
+            for (sum, &weight) in acc.iter_mut().zip(weights) {
+                *sum += x * i32::from(weight);
+            }
+        }
+    }
+}
+
+/// The dot product of `x` and `w` over their common length.
+///
+/// The vector unit takes the 16-value groups when both start at a 16-byte
+/// boundary.
 #[inline]
-fn dot(x: &[i8], w: &[i8]) -> i32 {
+pub(crate) fn dot(x: &[i8], w: &[i8]) -> i32 {
+    let len = x.len().min(w.len());
+    let (x, w) = (&x[..len], &w[..len]);
+    #[cfg(target_feature = "esp32s3ops")]
+    if len >= 16 && x.as_ptr().addr().is_multiple_of(16) && w.as_ptr().addr().is_multiple_of(16) {
+        let whole = len / 16 * 16;
+        return crate::pie::dot(&x[..whole], &w[..whole]) + scalar_dot(&x[whole..], &w[whole..]);
+    }
+    scalar_dot(x, w)
+}
+
+#[inline]
+fn scalar_dot(x: &[i8], w: &[i8]) -> i32 {
     x.iter()
         .zip(w)
         .map(|(&a, &b)| i32::from(a) * i32::from(b))
@@ -346,7 +494,8 @@ mod tests {
     #[test]
     fn qlinear_should_match_the_reference() {
         let int8: &[(usize, usize)] = &[(64, 576), (176, 1280), (1025, 176), (176, 352)];
-        let blocked: &[(usize, usize)] = &[(704, 176), (176, 704), (528, 176), (352, 176)];
+        let blocked: &[(usize, usize)] =
+            &[(704, 176), (176, 704), (528, 176), (352, 176), (32, 1040)];
         for (shapes, layout) in [
             (int8, Layout::Int8),
             (blocked, Layout::Int4Blocked),

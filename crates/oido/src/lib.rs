@@ -54,6 +54,7 @@
 //! which exclude commercial use without a written license.
 
 #![no_std]
+#![cfg_attr(target_feature = "esp32s3ops", feature(asm_experimental_arch))]
 #![expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -73,6 +74,7 @@ mod head;
 mod lm;
 mod mathx;
 mod model;
+mod pie;
 mod posenc;
 mod quant;
 mod segment;

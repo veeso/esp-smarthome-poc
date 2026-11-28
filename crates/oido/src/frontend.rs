@@ -5,6 +5,7 @@
 
 use alloc::vec::Vec;
 
+use crate::aligned::AlignedBuffer;
 use crate::features::Features;
 use crate::mathx::rne;
 use crate::model::{MEL_BANDS, Model, subsampled_mel_bands};
@@ -53,11 +54,11 @@ fn convolve(model: &Model<'_>, features: &Features) -> Result<Frames, Transcribe
     let batch = (ROW_BLOCK / positions).max(1);
     let (patch, project) = (model.c2.kp, model.sub.kp);
     let mut ring = Conv0Ring::new(channels)?;
-    let mut patches = zeroed::<i8>(batch * positions * patch)?;
+    let mut patches = AlignedBuffer::zeroed(batch * positions * patch)?;
     let mut patch_scales = zeroed::<f32>(batch * positions)?;
     let mut conv2 = zeroed::<f32>(batch * positions * channels)?;
     let mut column = zeroed::<f32>(channels * positions)?;
-    let mut projected = zeroed::<i8>(ROW_BLOCK * project)?;
+    let mut projected = AlignedBuffer::zeroed(ROW_BLOCK * project)?;
     let mut projected_scales = [0.0f32; ROW_BLOCK];
 
     let mut next_conv0 = 0;
@@ -134,7 +135,7 @@ fn stack(model: &Model<'_>, mut frames: Frames) -> Result<Frames, TranscribeErro
     };
     let rows = frames.rows.div_ceil(2);
     let kp = projection.kp;
-    let mut xq = zeroed::<i8>(ROW_BLOCK * kp)?;
+    let mut xq = AlignedBuffer::zeroed(ROW_BLOCK * kp)?;
     let mut scales = [0.0f32; ROW_BLOCK];
     let mut output = zeroed::<f32>(ROW_BLOCK * d)?;
     // The stacked rows overwrite the pairs that they were read from.
