@@ -20,9 +20,14 @@ pub(crate) const NEXP_STEPS: usize = 64;
 const SIGMOID_STEPS: usize = 384;
 
 /// Rounds to the nearest even integer, for `|v| < 2^22`.
+///
+/// The sum with [`ROUND_MAGIC`] lies in `[2^23, 2^24)`, where floats are whole
+/// numbers, so its bits hold the rounded value plus those of the magic. This
+/// skips the saturating float-to-integer conversion, which costs a dozen
+/// instructions on the ESP32-S3.
 #[inline]
 pub(crate) fn rne(v: f32) -> i32 {
-    ((v + ROUND_MAGIC) - ROUND_MAGIC) as i32
+    (v + ROUND_MAGIC).to_bits().cast_signed() - ROUND_MAGIC.to_bits().cast_signed()
 }
 
 /// Deterministic `exp`, with the same bits on every target.
@@ -202,6 +207,22 @@ pub(crate) mod tests {
             (-127.4, -127),
         ] {
             assert_eq!(rne(input), expected, "input {input}");
+        }
+    }
+
+    #[test]
+    fn rne_should_match_the_float_round_trip() {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the round trip is the formula of the C engine"
+        )]
+        let round_trip = |v: f32| ((v + ROUND_MAGIC) - ROUND_MAGIC) as i32;
+        let mut rng = XorShift32::new();
+        let halves = (-600..=600).map(|i| i as f32 * 0.25);
+        let random = (0..100_000).map(|_| rng.uniform(-200.0, 200.0));
+        let large = [4_194_303.0, -4_194_303.0, 4_194_302.5, -4_194_302.5];
+        for v in halves.chain(random).chain(large) {
+            assert_eq!(rne(v), round_trip(v), "input {v}");
         }
     }
 
