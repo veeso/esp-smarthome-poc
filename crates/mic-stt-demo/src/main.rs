@@ -1,10 +1,10 @@
-//! ESP32-S3 demo that wakes on “doufu” and prints the next spoken command.
+//! ESP32-S3 demo that wakes on “smart home” and prints the next spoken command.
 //!
 //! The states:
 //!
 //! - `AwaitWake`: the green LED is off and the microphone listens for speech.
 //! - `ConfirmWake`: the LED stays off while the first utterance is checked for
-//!   “doufu”.
+//!   “smart home”.
 //! - `AwaitCommand`: the LED is on. A command must start within 10 s of the
 //!   microphone listening and may last up to 30 s.
 //! - `HandleCommand`: the command is transcribed and printed.

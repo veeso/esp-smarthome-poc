@@ -25,11 +25,13 @@ use esp_hal::clock::CpuClock;
 use esp_hal::gpio::{Level, Output, OutputConfig};
 use esp_hal::timer::timg::TimerGroup;
 use log::{info, warn};
-use oido::{BLOCK_SAMPLES, PREROLL_SAMPLES, SegmentEvent, Segmenter};
+use oido::{BLOCK_SAMPLES, PREROLL_SAMPLES, SegmentEvent, Segmenter, SegmenterConfig};
 
 use self::mic::{Mic, MicError};
 use self::stt::Stt;
+use crate::pcm::HighPass;
 use crate::state::{COMMAND_MAX_MS, COMMAND_WAIT_MS, Effect, Event, Machine, State, WAKE_MAX_MS};
+use crate::wake::WAKE_PHRASE;
 
 /// Blocks of the boot check of the microphone (1 s).
 const CHECK_BLOCKS: usize = 50;
@@ -51,6 +53,17 @@ const COMMAND_CAPACITY: usize = utterance_capacity(COMMAND_MAX_MS);
 const fn utterance_capacity(millis: u64) -> usize {
     PREROLL_SAMPLES + SAMPLES_PER_MS * millis as usize
 }
+
+/// Thresholds of the speech detector, stricter than those of the C engine.
+///
+/// Measured on recordings of the INMP441 in a room: its filtered noise wavers
+/// by about 5 dB and has clicks of 13 dB. Speech starts 12 dB over the noise
+/// floor, so that such clicks start no utterance, and goes on while 7 dB over
+/// it, so that the noise does not hold the utterance open.
+const SEGMENTER_CONFIG: SegmenterConfig = SegmenterConfig {
+    start_ratio: 16.0,
+    stay_ratio: 5.0,
+};
 
 /// Longest wait for a block, which arrives every 20 ms.
 const READ_TIMEOUT_MS: u64 = 200;
@@ -92,7 +105,10 @@ async fn main(_spawner: Spawner) -> ! {
             let peak = clip.iter().map(|sample| sample.unsigned_abs()).max();
             info!("mic peak over 1 s: {peak}", peak = peak.unwrap_or(0));
         }
-        Err(error) => warn!("microphone check failed: {error:?}"),
+        Err(error) => {
+            warn!("microphone check failed: {error:?}");
+            mic.stop();
+        }
     }
 
     let mut stt = Stt::load();
@@ -103,9 +119,12 @@ async fn main(_spawner: Spawner) -> ! {
     // Large enough for a command, so it lands in PSRAM.
     let mut utterance = vec![0; COMMAND_CAPACITY];
     info!("mic-stt-demo ready");
+    let machine = Machine::new(now_ms());
     let demo = Demo {
-        machine: Machine::new(now_ms()),
-        segmenter: Segmenter::new(&mut utterance),
+        state: machine.state(),
+        machine,
+        segmenter: Segmenter::with_config(&mut utterance, SEGMENTER_CONFIG),
+        high_pass: HighPass::new(),
         mic,
         led,
         stt,
@@ -117,6 +136,10 @@ async fn main(_spawner: Spawner) -> ! {
 struct Demo<'b> {
     machine: Machine,
     segmenter: Segmenter<'b>,
+    /// Filters the audio before the segmenter and the transcription.
+    high_pass: HighPass,
+    /// The state whose entry actions ran last.
+    state: State,
     mic: Mic,
     led: Output<'static>,
     stt: Stt,
@@ -139,7 +162,7 @@ impl Demo<'_> {
             )
             .await;
             let event = match read {
-                Ok(Ok(())) => match self.segmenter.feed(&block[..]) {
+                Ok(Ok(())) => match self.segment(&mut block) {
                     SegmentEvent::Idle => None,
                     SegmentEvent::SpeechStarted => Some(Event::SpeechStarted),
                     SegmentEvent::SpeechDropped => Some(Event::SpeechDropped),
@@ -147,10 +170,12 @@ impl Demo<'_> {
                 },
                 Ok(Err(error)) => {
                     warn!("capture failed: {error:?}");
+                    self.mic.stop();
                     Some(Event::CaptureFailed)
                 }
                 Err(_timeout) => {
                     warn!("capture timed out");
+                    self.mic.stop();
                     Some(Event::CaptureFailed)
                 }
             };
@@ -159,6 +184,12 @@ impl Demo<'_> {
             }
             self.feed(Event::Tick).await;
         }
+    }
+
+    /// Filters `block` and feeds it to the segmenter.
+    fn segment(&mut self, block: &mut [i16; BLOCK_SAMPLES]) -> SegmentEvent {
+        self.high_pass.process(block);
+        self.segmenter.feed(&block[..])
     }
 
     async fn feed(&mut self, event: Event<'_>) {
@@ -187,10 +218,18 @@ impl Demo<'_> {
             self.led.set_level(state.indicator_on().into());
         }
         info!("state: {state:?}");
+        let previous = core::mem::replace(&mut self.state, state);
         match state {
+            // After a dropped burst the wake capture and the segmenter go on:
+            // a restart would leave the microphone deaf while it starts up.
+            State::AwaitWake if previous == State::ConfirmWake && self.mic.is_running() => None,
             State::AwaitWake => {
                 self.segmenter.restart(WAKE_CAPACITY);
-                self.start_capture().await
+                let failure = self.start_capture().await;
+                if failure.is_none() {
+                    info!("listening for {WAKE_PHRASE:?}");
+                }
+                failure
             }
             // The capture goes on with the wake clip.
             State::ConfirmWake => None,
@@ -230,10 +269,14 @@ impl Demo<'_> {
     /// Starts a fresh capture; a failure is reported to the machine.
     async fn start_capture(&mut self) -> Option<Effect> {
         match with_timeout(Duration::from_millis(START_TIMEOUT_MS), self.mic.start()).await {
-            Ok(Ok(())) => return None,
+            Ok(Ok(())) => {
+                self.high_pass.reset();
+                return None;
+            }
             Ok(Err(error)) => warn!("capture did not start: {error:?}"),
             Err(_timeout) => warn!("capture start timed out"),
         }
+        self.mic.stop();
         Timer::after(Duration::from_millis(RETRY_DELAY_MS)).await;
         self.machine.on_event(Event::CaptureFailed, now_ms())
     }

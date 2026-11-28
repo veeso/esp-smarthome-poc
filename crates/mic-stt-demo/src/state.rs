@@ -1,6 +1,6 @@
 //! The wake and command state machine.
 
-use crate::wake::is_wake_word;
+use crate::wake::is_wake_phrase;
 
 /// Longest wake clip, from the speech onset.
 pub const WAKE_MAX_MS: u64 = 3_000;
@@ -14,7 +14,7 @@ pub const COMMAND_MAX_MS: u64 = 30_000;
 /// What the demo is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// Listening for speech that may be the wake word.
+    /// Listening for speech that may be the wake phrase.
     AwaitWake,
     /// Recording and transcribing the word to check it.
     ConfirmWake,
@@ -69,7 +69,7 @@ pub enum Effect {
 ///   `UtteranceReady`, or a `Tick` [`WAKE_MAX_MS`] after the onset, asks for
 ///   the transcription.
 /// - `ConfirmWake`, transcribing: `Transcript` enters `AwaitCommand` when it
-///   holds the wake word and `AwaitWake` otherwise.
+///   holds the wake phrase and `AwaitWake` otherwise.
 /// - `AwaitCommand`, silent: `CaptureStarted` restarts the wait; a `Tick`
 ///   [`COMMAND_WAIT_MS`] after the start of the wait enters `AwaitWake`;
 ///   `SpeechStarted` records the onset.
@@ -112,7 +112,7 @@ impl Machine {
             }
             (State::AwaitWake, Event::SpeechStarted, _) => State::ConfirmWake,
             (State::ConfirmWake, Event::Transcript(text), _) if self.transcribing => {
-                if is_wake_word(text) {
+                if is_wake_phrase(text) {
                     State::AwaitCommand
                 } else {
                     State::AwaitWake
@@ -175,7 +175,7 @@ mod tests {
         let path = [
             (Event::SpeechStarted, 0),
             (Event::UtteranceReady, 500),
-            (Event::Transcript("doufu"), 1_000),
+            (Event::Transcript("smart home"), 1_000),
             (Event::UtteranceReady, 2_000),
         ];
         let events = match state {
@@ -252,7 +252,10 @@ mod tests {
 
     #[test]
     fn should_await_a_command_only_after_the_wake_word() {
-        for (transcript, next) in [("Doufu.", State::AwaitCommand), ("hello", State::AwaitWake)] {
+        for (transcript, next) in [
+            ("Smart home.", State::AwaitCommand),
+            ("hello", State::AwaitWake),
+        ] {
             let mut machine = machine_in(State::ConfirmWake);
             machine.on_event(Event::UtteranceReady, 500);
             assert_eq!(
@@ -398,14 +401,14 @@ mod tests {
     #[test]
     fn should_ignore_events_that_do_not_apply() {
         let cases = [
-            (State::AwaitWake, Event::Transcript("doufu")),
+            (State::AwaitWake, Event::Transcript("smart home")),
             (State::AwaitWake, Event::Tick),
             (State::AwaitWake, Event::UtteranceReady),
             (State::AwaitWake, Event::SpeechDropped),
             (State::AwaitWake, Event::CaptureStarted),
             (State::ConfirmWake, Event::CaptureStarted),
-            (State::ConfirmWake, Event::Transcript("doufu")),
-            (State::AwaitCommand, Event::Transcript("doufu")),
+            (State::ConfirmWake, Event::Transcript("smart home")),
+            (State::AwaitCommand, Event::Transcript("smart home")),
             (State::AwaitCommand, Event::UtteranceReady),
             (State::AwaitCommand, Event::SpeechDropped),
             (State::HandleCommand, Event::SpeechStarted),

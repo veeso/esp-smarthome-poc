@@ -93,8 +93,8 @@ flashing with `just monitor`. The log level defaults to `info` and is set by
 
 ## Run the microphone demo
 
-The demo waits for the name “doufu” (like 豆腐), then transcribes your next
-command on the board and prints it over USB. It runs on the
+The demo waits for the phrase “smart home”, then transcribes your next command
+on the board and prints it over USB. It runs on the
 ESP32-S3-WROOM-1-N16R8 (16 MiB flash) and on the ESP32-S3-DevKitC-1-N32R16V
 (32 MiB flash).
 
@@ -123,16 +123,16 @@ just run_mic_demo n32r16v
 
 Then talk to it:
 
-1. Wait for `state: AwaitWake`, and say “doufu”.
+1. Wait for `listening for "smart home"`, and say “smart home”.
 2. Wait for the green LED to come on, or for `listening for a command (10 s)`.
-   The LED lights once the board has recognized “doufu” and the microphone
-   records. Words said earlier are lost, because the demo does not record while
-   it checks the wake word.
+   The LED lights once the board has recognized “smart home” and the
+   microphone records. Words said earlier are lost, because the demo does not
+   record while it checks the wake phrase.
 3. Say your command. It has to start within 10 s and may last up to 30 s.
 4. The LED goes out when you stop speaking, and the transcript follows.
 
 The board transcribes slowly, most likely several seconds of work for each
-second of audio. Expect a wait after “doufu”, and a long one after a long
+second of audio. Expect a wait after “smart home”, and a long one after a long
 command. The `RTF` value in the log is the ratio of processing time to audio
 time.
 
@@ -147,10 +147,11 @@ INFO - transcribed 1.0 s of audio in <ms> ms (RTF <rtf>)
 INFO - self-test transcript: "<text>"
 INFO - mic-stt-demo ready
 INFO - state: AwaitWake
+INFO - listening for "smart home"
 INFO - state: ConfirmWake
 INFO - transcribing <s> s of audio
 INFO - transcribed <s> s of audio in <ms> ms (RTF <rtf>)
-INFO - wake transcript: "do fo"
+INFO - wake transcript: "smart home"
 INFO - state: AwaitCommand
 INFO - listening for a command (10 s)
 INFO - state: HandleCommand
@@ -158,14 +159,21 @@ INFO - transcribing <s> s of audio
 INFO - transcribed <s> s of audio in <ms> ms (RTF <rtf>)
 INFO - command: turn on the lamp
 INFO - state: AwaitWake
+INFO - listening for "smart home"
 ```
 
-The speech model knows English only, so it spells “doufu” as English-like
-words. With ten synthetic voices it most often wrote “do fo”, “do f”, “dof”,
-“darf” or “dolf”, and the demo accepts these, “tofu”, and spellings within
-one letter of “doufu”. It also often heard only “do” or “da”, which the demo
-rejects so that ordinary speech does not wake it: if the LED stays off, say
-the word again, more slowly.
+The speech model knows English only and does not always spell the phrase
+right. With synthetic voices it also wrote “smart ham”, “smart he” and
+“sm at home”, so the demo accepts two or three adjacent words that differ from
+“smarthome” by up to two letters. A single word must be “smarthome”, so that
+words such as “smartphone” do not wake it. If the LED stays off, say the
+phrase again, more slowly.
+
+Before the speech detector, the demo removes everything below 100 Hz, where
+the offset and the rumble of the microphone lie, and it detects speech with
+stricter thresholds than the original engine. Without these, the noise of a
+room held a recording open until its 3 s limit, so the words that followed a
+click or a breath were cut off.
 
 Licensing differs from the rest of the repository:
 

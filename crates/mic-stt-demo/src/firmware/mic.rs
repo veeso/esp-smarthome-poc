@@ -126,6 +126,11 @@ impl Mic {
         });
     }
 
+    /// Whether a capture runs, from a successful start until a stop.
+    pub const fn is_running(&self) -> bool {
+        matches!(self.capture, Some(Capture::Running(_)))
+    }
+
     /// Waits for the next 20 ms of audio.
     pub async fn read_block(&mut self, out: &mut [i16; BLOCK_SAMPLES]) -> Result<(), MicError> {
         let transfer = self.wait_for_block().await?;

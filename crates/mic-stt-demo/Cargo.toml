@@ -10,7 +10,7 @@ publish = false
 readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "ESP32-S3 demo that wakes on “doufu” and prints the transcript of the next spoken command"
+description = "ESP32-S3 demo that wakes on “smart home” and prints the transcript of the next spoken command"
 
 [dependencies]
 oido = { workspace = true }

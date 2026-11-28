@@ -8,9 +8,9 @@ This repository is a smart home proof of concept for the ESP32-S3, written in
 bare-metal Rust. It is a virtual Cargo workspace: the hardware-independent
 `no_std` library lives in `crates/esp-smarthome`, and the firmware lives in
 `crates/esp-smarthome-poc`. The `no_std` Oído speech-to-text port lives in
-`crates/oido`, its C test oracle in `crates/oido-reference`, and the “doufu”
-microphone demo firmware in `crates/mic-stt-demo`. The setup follows
-`veeso/esp-agent`.
+`crates/oido`, its C test oracle in `crates/oido-reference`, and the
+“smart home” microphone demo firmware in `crates/mic-stt-demo`. The setup
+follows `veeso/esp-agent`.
 
 The toolchain is the espup `esp` toolchain 1.97.0.0 with edition 2024. The
 library also builds and tests on regular computers with the standard Rust
