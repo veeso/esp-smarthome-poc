@@ -12,6 +12,7 @@ use crate::head::{ctc_log_probs, detokenize, greedy, head_blocks};
 use crate::lm::LanguageModel;
 use crate::mathx::Tables;
 use crate::model::Model;
+use crate::parallel::{Parallel, Sequential};
 use crate::posenc::positions;
 
 /// How the CTC output turns into tokens.
@@ -79,6 +80,7 @@ pub struct Transcriber<'m> {
     model: &'m Model<'m>,
     tables: Tables,
     beam: Option<Beam<'m>>,
+    parallel: &'m dyn Parallel,
 }
 
 /// The beam search and the frame that it reads.
@@ -124,7 +126,31 @@ impl<'m> Transcriber<'m> {
             model,
             tables: Tables::new(),
             beam,
+            parallel: &Sequential,
         })
+    }
+
+    /// Splits the linear layers into two jobs that run on `parallel`.
+    ///
+    /// The transcripts stay the same. Without this, everything runs on the
+    /// calling core.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oido::{Decoding, Model, Parallel, TranscribeError, Transcriber};
+    ///
+    /// fn transcriber<'m>(
+    ///     model: &'m Model<'m>,
+    ///     parallel: &'m dyn Parallel,
+    /// ) -> Result<Transcriber<'m>, TranscribeError> {
+    ///     Ok(Transcriber::new(model, Decoding::Greedy)?.with_parallel(parallel))
+    /// }
+    /// ```
+    #[must_use]
+    pub fn with_parallel(mut self, parallel: &'m dyn Parallel) -> Self {
+        self.parallel = parallel;
+        self
     }
 
     /// Transcribes one utterance of 16 kHz mono PCM16 audio.
@@ -137,10 +163,10 @@ impl<'m> Transcriber<'m> {
     /// fit in the heap. Their size grows with the length of `pcm`.
     pub fn transcribe(&mut self, pcm: &[i16]) -> Result<String, TranscribeError> {
         let mut tokens = Vec::new();
-        let (model, tables) = (self.model, &self.tables);
+        let (model, tables, parallel) = (self.model, &self.tables, self.parallel);
         if let Some(beam) = &mut self.beam {
             beam.decoder.reset();
-            encode(model, tables, pcm, &mut |row| {
+            encode(model, tables, parallel, pcm, &mut |row| {
                 ctc_log_probs(row, tables, &mut beam.logp);
                 beam.decoder.step(&beam.logp);
             })?;
@@ -148,7 +174,7 @@ impl<'m> Transcriber<'m> {
         } else {
             let blank = model.config().vocab_size as u32;
             let mut previous = None;
-            encode(model, tables, pcm, &mut |row| {
+            encode(model, tables, parallel, pcm, &mut |row| {
                 let best = greedy(row);
                 if previous != Some(best) && best != blank {
                     tokens.push(best);
@@ -165,7 +191,7 @@ impl<'m> Transcriber<'m> {
     #[cfg(test)]
     fn logits(&mut self, pcm: &[i16]) -> Result<Vec<f32>, TranscribeError> {
         let mut logits = Vec::new();
-        encode(self.model, &self.tables, pcm, &mut |row| {
+        encode(self.model, &self.tables, self.parallel, pcm, &mut |row| {
             logits.extend_from_slice(row);
         })?;
         Ok(logits)
@@ -176,6 +202,7 @@ impl<'m> Transcriber<'m> {
 fn encode(
     model: &Model<'_>,
     tables: &Tables,
+    parallel: &dyn Parallel,
     pcm: &[i16],
     on_row: &mut dyn FnMut(&[f32]),
 ) -> Result<(), TranscribeError> {
@@ -185,10 +212,10 @@ fn encode(
     if features.frames == 0 {
         return Ok(());
     }
-    let mut x = subsample(model, &features)?;
+    let mut x = subsample(model, &features, parallel)?;
     drop(features);
     let (_, positions) = positions(x.rows, x.d)?;
-    let mut scratch = Scratch::new(model, x.rows)?;
+    let mut scratch = Scratch::new(model, x.rows, parallel)?;
     for block in &model.layers {
         layer(block, &mut x, &positions, &mut scratch, tables);
     }
@@ -258,6 +285,21 @@ mod tests {
 
     fn language_model() -> LanguageModel<'static> {
         LanguageModel::parse(oido_reference::lm_blob()).unwrap()
+    }
+
+    #[test]
+    fn should_give_the_same_logits_on_two_threads() {
+        let model = model();
+        let mut one = Transcriber::new(&model, Decoding::Greedy).unwrap();
+        let mut two = Transcriber::new(&model, Decoding::Greedy)
+            .unwrap()
+            .with_parallel(&crate::parallel::tests::Threads);
+        for name in ["b05", "b14"] {
+            let pcm = oido_reference::clip(name);
+            let (sequential, parallel) = (one.logits(&pcm).unwrap(), two.logits(&pcm).unwrap());
+            let bits = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&parallel), bits(&sequential), "{name}");
+        }
     }
 
     #[test]

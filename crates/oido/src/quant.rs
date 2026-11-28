@@ -4,6 +4,7 @@
 // and tasr_nemo.c:322-331 at commit c8d60325ba8bffd4bad65a9ac63c713ee64d1aae.
 
 use crate::mathx::rne;
+use crate::parallel::{Parallel, split_rows};
 
 /// Outputs of one tile of the blocked int4 layout.
 const TILE: usize = 16;
@@ -144,6 +145,46 @@ impl QLinear<'_> {
             }
             Layout::Int4Blocked => self.forward_blocked(xq, ldq, xs, rows, y, ldy),
         }
+    }
+
+    /// [`QLinear::forward`] with the rows split into two jobs of `parallel`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the arguments of `forward` and the jobs that run it"
+    )]
+    pub(crate) fn forward_on(
+        &self,
+        parallel: &dyn Parallel,
+        xq: &[i8],
+        ldq: usize,
+        xs: &[f32],
+        rows: usize,
+        y: &mut [f32],
+        ldy: usize,
+    ) {
+        let Some(half) = split_rows(rows) else {
+            self.forward(xq, ldq, xs, rows, y, ldy);
+            return;
+        };
+        let (top_out, bottom_out) = y.split_at_mut(half * ldy);
+        let (top_scales, bottom_scales) = xs.split_at(half);
+        let bottom_inputs = &xq[half * ldq..];
+        parallel.join(
+            &mut || self.forward(xq, ldq, top_scales, half, top_out, ldy),
+            &mut || {
+                // The second job may run on another core, with its own enable bit.
+                #[cfg(target_feature = "esp32s3ops")]
+                crate::pie::enable();
+                self.forward(
+                    bottom_inputs,
+                    ldq,
+                    bottom_scales,
+                    rows - half,
+                    bottom_out,
+                    ldy,
+                );
+            },
+        );
     }
 
     /// The int8 layout for wide inputs, in slices of [`ROW_BLOCK`] rows.
@@ -368,6 +409,7 @@ mod tests {
 
     use super::*;
     use crate::mathx::tests::XorShift32;
+    use crate::parallel::tests::Threads;
 
     fn floats(rng: &mut XorShift32, len: usize) -> Vec<f32> {
         (0..len).map(|_| rng.uniform(-4.0, 4.0)).collect()
@@ -474,6 +516,9 @@ mod tests {
             let ldy = n + 3;
             let mut y = vec![0.0; rows * ldy];
             linear.forward(&xq, kp, &xs, rows, &mut y, ldy);
+            let mut split = vec![0.0; rows * ldy];
+            linear.forward_on(&Threads, &xq, kp, &xs, rows, &mut split, ldy);
+            assert_eq!(bits(&split), bits(&y), "n {n}, k {k}, two jobs");
 
             let mut expected = vec![0.0; rows * ldy];
             oido_reference::QLinear {

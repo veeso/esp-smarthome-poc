@@ -9,6 +9,7 @@ use crate::aligned::AlignedBuffer;
 use crate::features::Features;
 use crate::mathx::rne;
 use crate::model::{MEL_BANDS, Model, subsampled_mel_bands};
+use crate::parallel::Parallel;
 use crate::quant::quant_vec;
 use crate::transcriber::{TranscribeError, zeroed};
 
@@ -30,14 +31,24 @@ pub(crate) struct Frames {
 }
 
 /// Turns features into the input of the first conformer block.
-pub(crate) fn subsample(model: &Model<'_>, features: &Features) -> Result<Frames, TranscribeError> {
-    stack(model, convolve(model, features)?)
+///
+/// The linear layers run on `parallel`.
+pub(crate) fn subsample(
+    model: &Model<'_>,
+    features: &Features,
+    parallel: &dyn Parallel,
+) -> Result<Frames, TranscribeError> {
+    stack(model, convolve(model, features, parallel)?, parallel)
 }
 
 /// The two striding convolutions and the projection, scaled by `sqrt(d)`.
 ///
 /// The result has a spare zero row, which pairs with an odd last frame.
-fn convolve(model: &Model<'_>, features: &Features) -> Result<Frames, TranscribeError> {
+fn convolve(
+    model: &Model<'_>,
+    features: &Features,
+    parallel: &dyn Parallel,
+) -> Result<Frames, TranscribeError> {
     let d = model.config().d_model;
     let channels = model.config().subsampling_channels;
     let positions = subsampled_mel_bands();
@@ -80,7 +91,8 @@ fn convolve(model: &Model<'_>, features: &Features) -> Result<Frames, Transcribe
             continue;
         }
 
-        model.c2.forward(
+        model.c2.forward_on(
+            parallel,
             &patches,
             patch,
             &patch_scales,
@@ -104,7 +116,8 @@ fn convolve(model: &Model<'_>, features: &Features) -> Result<Frames, Transcribe
             pending += 1;
             let last = t + 1 - batched + nth + 1 == rows;
             if pending == ROW_BLOCK || last {
-                model.sub.forward(
+                model.sub.forward_on(
+                    parallel,
                     &projected,
                     project,
                     &projected_scales,
@@ -127,7 +140,11 @@ fn convolve(model: &Model<'_>, features: &Features) -> Result<Frames, Transcribe
 }
 
 /// Joins pairs of frames when the model asks for it.
-fn stack(model: &Model<'_>, mut frames: Frames) -> Result<Frames, TranscribeError> {
+fn stack(
+    model: &Model<'_>,
+    mut frames: Frames,
+    parallel: &dyn Parallel,
+) -> Result<Frames, TranscribeError> {
     let d = frames.d;
     let Some(projection) = &model.stk else {
         frames.data.truncate(frames.rows * d);
@@ -145,7 +162,7 @@ fn stack(model: &Model<'_>, mut frames: Frames) -> Result<Frames, TranscribeErro
             let pair = &frames.data[(first + t) * 2 * d..][..2 * d];
             *scale = quant_vec(pair, &mut xq[t * kp..][..kp]);
         }
-        projection.forward(&xq, kp, &scales, count, &mut output, d);
+        projection.forward_on(parallel, &xq, kp, &scales, count, &mut output, d);
         frames.data[first * d..][..count * d].copy_from_slice(&output[..count * d]);
     }
     frames.rows = rows;

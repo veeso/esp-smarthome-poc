@@ -74,6 +74,7 @@ mod head;
 mod lm;
 mod mathx;
 mod model;
+mod parallel;
 mod pie;
 mod posenc;
 mod quant;
@@ -90,6 +91,8 @@ pub use beam::{BeamConfig, MAX_BEAM_WIDTH, MAX_TOP_K};
 pub use lm::{LanguageModel, LanguageModelError};
 #[doc(inline)]
 pub use model::{Model, ModelConfig, ModelError};
+#[doc(inline)]
+pub use parallel::Parallel;
 #[doc(inline)]
 pub use segment::{BLOCK_SAMPLES, PREROLL_SAMPLES, SegmentEvent, Segmenter, SegmenterConfig};
 #[doc(inline)]

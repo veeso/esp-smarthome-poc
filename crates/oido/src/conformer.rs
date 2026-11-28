@@ -4,11 +4,13 @@
 // 1029-1174 at commit c8d60325ba8bffd4bad65a9ac63c713ee64d1aae.
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use crate::aligned::AlignedBuffer;
 use crate::frontend::Frames;
 use crate::mathx::{NEXP_STEPS, Tables, rne};
 use crate::model::{Layer, LayerNorm, Model};
+use crate::parallel::Parallel;
 use crate::posenc::QuantRows;
 use crate::quant::{QLinear, dot, quant_rows, quant_vec};
 use crate::transcriber::{TranscribeError, zeroed};
@@ -18,9 +20,9 @@ const ROW_BLOCK: usize = 64;
 
 /// Working buffers that every layer of one utterance shares.
 #[derive(Debug)]
-pub(crate) struct Scratch {
+pub(crate) struct Scratch<'p> {
     /// Quantizes activations for the linear layers.
-    tile: Tile,
+    tile: Tile<'p>,
     /// Layer normalization and module outputs of one row block.
     hb: Vec<f32>,
     /// Expanded activations of one row block.
@@ -36,8 +38,13 @@ pub(crate) struct Scratch {
     logits: Vec<f32>,
 }
 
-impl Scratch {
-    pub(crate) fn new(model: &Model<'_>, frames: usize) -> Result<Self, TranscribeError> {
+impl<'p> Scratch<'p> {
+    /// Buffers for `frames` frames, whose linear layers run on `parallel`.
+    pub(crate) fn new(
+        model: &Model<'_>,
+        frames: usize,
+        parallel: &'p dyn Parallel,
+    ) -> Result<Self, TranscribeError> {
         let config = model.config();
         let (d, ff) = (config.d_model, config.ff_dim);
         let halo = config.conv_kernel / 2;
@@ -48,13 +55,16 @@ impl Scratch {
                 xq: AlignedBuffer::zeroed(ROW_BLOCK * ldq)?,
                 ldq,
                 xs: [0.0; ROW_BLOCK],
+                parallel,
             },
+            // The buffers that every layer reads again come first, so that a
+            // heap that prefers fast memory hands it to them.
             hb: zeroed(ROW_BLOCK * d)?,
-            h2: zeroed(ROW_BLOCK * ff.max(3 * d))?,
             attention: Attention::new(config.heads, d / config.heads, frames)?,
             glu: zeroed((frames + 2 * halo) * d)?,
             cv: zeroed(frames * d)?,
             prow: zeroed(ROW_BLOCK * d)?,
+            h2: zeroed(ROW_BLOCK * ff.max(3 * d))?,
             logits: zeroed(ROW_BLOCK * (config.vocab_size + 1))?,
         })
     }
@@ -67,14 +77,23 @@ impl Scratch {
 }
 
 /// Quantized activations of up to one row block.
-#[derive(Debug)]
-struct Tile {
+struct Tile<'p> {
     xq: AlignedBuffer,
     ldq: usize,
     xs: [f32; ROW_BLOCK],
+    /// Runs the two halves of each linear layer.
+    parallel: &'p dyn Parallel,
 }
 
-impl Tile {
+impl fmt::Debug for Tile<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tile")
+            .field("ldq", &self.ldq)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Tile<'_> {
     /// `y = linear(x)` for `rows` rows of `width` values.
     fn apply(&mut self, linear: &QLinear<'_>, x: &[f32], rows: usize, width: usize, y: &mut [f32]) {
         quant_rows(
@@ -87,7 +106,15 @@ impl Tile {
             linear.kp,
             &mut self.xs,
         );
-        linear.forward(&self.xq, self.ldq, &self.xs, rows, y, linear.n);
+        linear.forward_on(
+            self.parallel,
+            &self.xq,
+            self.ldq,
+            &self.xs,
+            rows,
+            y,
+            linear.n,
+        );
     }
 }
 
@@ -344,7 +371,8 @@ fn self_attention(
     let (dh, dhp) = (attention.dh, attention.dhp);
     for first in (0..positions.rows).step_by(ROW_BLOCK) {
         let count = ROW_BLOCK.min(positions.rows - first);
-        block.pos.forward(
+        block.pos.forward_on(
+            scratch.tile.parallel,
             &positions.data[first * positions.kp..],
             positions.kp,
             &positions.scales[first..],
@@ -492,6 +520,7 @@ mod tests {
     use super::*;
     use crate::features::features;
     use crate::frontend::subsample;
+    use crate::parallel::Sequential;
     use crate::posenc::positions;
     use crate::stage_hash::{fnv_f32, reference_hashes, stage, tone};
 
@@ -501,10 +530,10 @@ mod tests {
         let tables = Tables::new();
         // The shortest audio that gives any output.
         let pcm = tone(320);
-        let mut x = subsample(&model, &features(&model, &pcm).unwrap()).unwrap();
+        let mut x = subsample(&model, &features(&model, &pcm).unwrap(), &Sequential).unwrap();
         assert_eq!(x.rows, 1);
         let (_, pos) = positions(x.rows, x.d).unwrap();
-        let mut scratch = Scratch::new(&model, x.rows).unwrap();
+        let mut scratch = Scratch::new(&model, x.rows, &Sequential).unwrap();
         for block in &model.layers {
             layer(block, &mut x, &pos, &mut scratch, &tables);
         }
