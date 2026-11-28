@@ -7,9 +7,9 @@
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-%23FE5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org)
 
 A voice-controlled lamp on the ESP32-S3, written in bare-metal Rust. In the
-planned demo, you say the controller's wake name. A green LED comes on while
-it listens for your command. Say “turn on the lamp” and the red lamp lights
-up, followed by a spoken confirmation. The wake name is undecided.
+planned demo, you say “smart home” to wake the controller. A green LED comes
+on while it listens for your command. Say “turn on the lamp” and the red lamp
+lights up, followed by a spoken confirmation.
 The current firmware logs a greeting over USB. A separate
 [microphone demo](#run-the-microphone-demo) transcribes speech on the board.
 
@@ -34,8 +34,8 @@ result. Start with the [parts list](docs/hardware.md), then follow the
 [wiring diagram and pin map](docs/wiring.md). The
 [32 MiB speech budget](docs/speech.md) covers the on-device models.
 
-- [Microphone capture][mic] feeds the wake-word detector while idle. After
-  activation it supplies command audio to [speech recognition][stt].
+- [Microphone capture][mic] listens for “smart home” while idle, using the
+  same [speech recognition][stt] that transcribes the command afterwards.
 - The [esp-agent catalog][catalog] names the lamp. A [conversation turn][turn]
   resolves the user's command and calls the [device interface][device].
 - The [LED driver][led] switches the lamp. [Speech synthesis][tts] turns the
@@ -167,8 +167,11 @@ The speech model knows English only and does not always spell the phrase
 right. With synthetic voices it also wrote “smart ham”, “smart he” and
 “sm at home”, so the demo accepts two or three adjacent words that differ from
 “smarthome” by up to two letters. A single word must be “smarthome”, so that
-words such as “smartphone” do not wake it. If the LED stays off, say the
-phrase again, more slowly.
+words such as “smartphone” do not wake it. The model often gets only one half
+of the phrase right, as in “it's mark home”, so a transcript of at most four
+words also wakes the demo when it holds “smart” or “home”. A longer sentence
+that only mentions “home” does not. If the LED stays off, say the phrase
+again, more slowly.
 
 Before the speech detector, the demo removes everything below 100 Hz, where
 the offset and the rumble of the microphone lie, and it detects speech with
