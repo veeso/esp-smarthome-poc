@@ -77,9 +77,10 @@ run args="":
   cargo run --locked --release --package {{ firmware }} {{ args }}
 
 # Flash the microphone demo in release mode and open the serial monitor; board is n16r8 or n32r16v.
+# The N16R8 has quad flash, which reads the models at QIO 80 MHz instead of the default DIO 40 MHz.
 [group('build')]
 run_mic_demo board args="":
-  cargo run --locked --release --package {{ mic_demo }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 --flash-size {{ if board == "n16r8" { "16mb" } else if board == "n32r16v" { "32mb" } else { error("board must be n16r8 or n32r16v") } }}"' {{ args }}
+  cargo run --locked --release --package {{ mic_demo }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 {{ if board == "n16r8" { "--flash-size 16mb --flash-mode qio --flash-freq 80mhz" } else if board == "n32r16v" { "--flash-size 32mb" } else { error("board must be n16r8 or n32r16v") } }}"' {{ args }}
 
 # Open the serial monitor without flashing.
 [group('build')]
