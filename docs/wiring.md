@@ -72,9 +72,9 @@ for fitted pull-ups before adding resistors. [ESP32-S3 I²C guide][i2c]
    At 16 kHz with two 32-bit slots, WS is 16 kHz and BCLK is 1.024 MHz.
    Read the signed 24-bit microphone sample from the left slot and scale
    it to signed 16-bit PCM for speech recognition. [INMP441 datasheet][mic]
-5. Once wake detection is available, say the wake name and then a command.
+5. Once wake detection is available, say “smart home” and then a command.
    The green LED should turn on at detection and turn off when capture ends,
-   before the reply. Repeat with silence after the wake name. The indicator
+   before the reply. Repeat with silence after “smart home”. The indicator
    should go out at timeout and the red lamp should keep its previous state.
 
 [board]: https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html#header-block
