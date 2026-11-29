@@ -1,0 +1,20 @@
+[package]
+name = "picotts"
+version.workspace = true
+authors.workspace = true
+categories = ["embedded", "multimedia::audio", "no-std"]
+edition.workspace = true
+keywords = ["ffi", "picotts", "speech-synthesis", "text-to-speech"]
+license = "Apache-2.0"
+links = "picotts"
+publish = false
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "no_std bindings to the SVOX PicoTTS text-to-speech engine"
+
+[build-dependencies]
+cc = { workspace = true }
+
+[lints]
+workspace = true

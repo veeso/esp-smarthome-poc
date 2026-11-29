@@ -11,7 +11,8 @@ planned demo, you say “smart home” to wake the controller. A green LED comes
 on while it listens for your command. Say “turn on the lamp” and the red lamp
 lights up, followed by a spoken confirmation.
 The current firmware logs a greeting over USB. A separate
-[microphone demo](#run-the-microphone-demo) transcribes speech on the board.
+[microphone demo](#run-the-microphone-demo) transcribes speech on the board,
+and a [speaker demo](#run-the-speaker-demo) speaks built-in phrases.
 
 The workspace has these crates:
 
@@ -22,9 +23,16 @@ The workspace has these crates:
   only for the chip.
 - `crates/esp-smarthome-poc` is the ESP32-S3 firmware.
 - `crates/mic-stt-demo` is the ESP32-S3 firmware of the microphone demo.
+- `crates/picotts` contains the `no_std` bindings to the PicoTTS
+  text-to-speech engine. It builds for the ESP32-S3 and for regular computers, where its tests
+  run.
+- `crates/speaker-tts-demo` is the ESP32-S3 firmware of the speaker demo.
 
 Speech recognition uses the [`oido-rs`](https://crates.io/crates/oido-rs) crate,
-a `no_std` Rust port of the Oído speech-to-text engine.
+a `no_std` Rust port of the Oído speech-to-text engine. Speech synthesis uses
+PicoTTS, a C engine, through `crates/picotts`. Its sources and voices come from
+the [esp-picotts](https://github.com/DiUS/esp-picotts) git submodule in
+`third_party/esp-picotts`.
 
 ## Build the first lamp
 
@@ -57,6 +65,18 @@ register a non-Embassy waker.
 
 ## Install the tools
 
+Clone the repository together with its PicoTTS submodule:
+
+```sh
+git clone --recurse-submodules https://github.com/veeso/esp-smarthome-poc.git
+```
+
+In an existing clone, fetch the submodule instead:
+
+```sh
+git submodule update --init
+```
+
 Install the Espressif toolchain, the flashing tool, and the standard Rust
 toolchain used on regular computers:
 
@@ -88,6 +108,7 @@ Local recipes also use these tools:
 - [zizmor](https://docs.zizmor.sh) for GitHub Actions auditing.
 - [shellcheck](https://www.shellcheck.net) for hook validation.
 - curl and shasum to download the speech models.
+- A C compiler for your computer, which builds PicoTTS for the tests.
 
 ## Flash the board
 
@@ -197,11 +218,83 @@ Licensing differs from the rest of the repository:
 - The speech models are licensed under CC BY-NC-SA 4.0 with Lokutor's terms
   of use, which exclude commercial use without a written license.
 
+## Run the speaker demo
+
+The demo speaks four built-in phrases through the amplifier with PicoTTS, one
+after another, forever:
+
+1. “Hello. I am your smart home.”
+2. “The lamp is on.”
+3. “The lamp is off.”
+4. “Sorry, I did not understand that.”
+
+It synthesizes each phrase on the board, plays it, and rests for 3 s. The
+amplifier is on only during playback. The speech plays at half amplitude, to
+keep the first tests of the wiring quiet. The demo runs on the
+ESP32-S3-WROOM-1-N16R8 (16 MiB flash) and on the ESP32-S3-DevKitC-1-N32R16V
+(32 MiB flash). It builds, but has not been tested on hardware yet.
+
+It uses only the amplifier and the speaker of the
+[wiring diagram](docs/wiring.md), and does not need 3V3. A microphone that is
+already wired may stay connected. The demo plays through the speaker driver of
+`esp-smarthome-hw`, which also claims GPIO6 for the microphone and leaves it
+idle.
+
+| DevKit pin | Connect to                                        |
+| ---------- | ------------------------------------------------- |
+| 5V         | MAX98357A VIN                                     |
+| G (GND)    | MAX98357A GND                                     |
+| GPIO4      | MAX98357A BCLK                                    |
+| GPIO5      | MAX98357A LRC                                     |
+| GPIO7      | MAX98357A DIN                                     |
+| GPIO12     | MAX98357A SD/MODE, with 10 kΩ from SD/MODE to GND |
+
+Unplug USB while fitting jumpers. Use the DevKit's USB port as the sole
+supply. Connect the speaker across the amplifier's OUT+ and OUT− terminals,
+and keep both leads isolated from ground. Leave GAIN at its factory setting.
+Before using an amplifier board other than the Adafruit #3006, check the
+[amplifier shutdown circuit](docs/wiring.md#connect-the-board).
+
+Flash the board you have and open the serial monitor. The speaker demo needs
+the PicoTTS submodule, but no speech models:
+
+```sh
+. $HOME/export-esp.sh
+git submodule update --init
+just run_speaker_demo n16r8
+just run_speaker_demo n32r16v
+```
+
+The log should read like this, with the sizes and timings left out:
+
+```text
+INFO - PSRAM: <bytes> bytes
+INFO - speech synthesis ready
+INFO - speaker-tts-demo ready
+INFO - synthesizing "Hello. I am your smart home."
+INFO - synthesized <s> s of speech in <ms> ms (RTF <rtf>)
+INFO - pausing 3 s
+INFO - synthesizing "The lamp is on."
+INFO - synthesized <s> s of speech in <ms> ms (RTF <rtf>)
+INFO - pausing 3 s
+```
+
+The `RTF` value is the ratio of processing time to audio time.
+
+The PicoTTS engine and its voices are licensed under the
+[Apache License 2.0](crates/picotts/LICENSE), and so is `crates/picotts`. Its
+[NOTICE](crates/picotts/NOTICE) lists the copyright holders and the changes to
+the PicoTTS sources. The demo firmware contains the engine and the US English
+voice.
+
 ## Run common tasks
 
-Chip builds of the demo embed the speech models, so download them once before
-running a recipe that builds the whole workspace for the chip, such as
-`just build`, `just lint`, `just doc`, or `just check`:
+Every build of the whole workspace compiles PicoTTS, so fetch its submodule
+first with `git submodule update --init`.
+
+Chip builds of the microphone demo embed the speech models, so download them
+once before running a recipe that builds the whole workspace for the chip, such
+as `just build`, `just lint`, `just doc`, or `just check`:
 
 ```sh
 just download_oido_assets
@@ -284,10 +377,20 @@ CI does not run the firmware on hardware.
 
 ## License
 
-This repository is licensed under the [MIT License](LICENSE). The microphone
-demo links [`oido-rs`](https://crates.io/crates/oido-rs), which is licensed
-under the [GNU GPL version 3](https://www.gnu.org/licenses/gpl-3.0.html), so
-the demo firmware is too. See [Run the microphone demo](#run-the-microphone-demo).
+This repository is licensed under the [MIT License](LICENSE), except for
+`crates/picotts`, which is licensed under the
+[Apache License 2.0](crates/picotts/LICENSE), with the attributions in its
+[NOTICE](crates/picotts/NOTICE).
+
+The microphone demo links [`oido-rs`](https://crates.io/crates/oido-rs), which
+is licensed under the
+[GNU GPL version 3](https://www.gnu.org/licenses/gpl-3.0.html), so the
+microphone demo firmware is too. See
+[Run the microphone demo](#run-the-microphone-demo).
+
+The speaker demo firmware contains the PicoTTS engine and voice from the
+`third_party/esp-picotts` submodule, which are licensed under the Apache License
+2.0. See [Run the speaker demo](#run-the-speaker-demo).
 
 [mic]: https://github.com/veeso/esp-smarthome-poc/issues/2
 [speaker]: https://github.com/veeso/esp-smarthome-poc/issues/3

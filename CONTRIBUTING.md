@@ -12,19 +12,23 @@ I²S drivers in `esp-smarthome-hw`. Firmware owns memory setup and passes
 the board's pins and peripherals to the drivers.
 
 Add a focused host test for a behavior change, document public Rust items
-with rustdoc, and run the library tests from the workspace root.
+with rustdoc, and run the tests from the workspace root. They compile PicoTTS,
+so fetch its submodule first.
 
 ```sh
+git submodule update --init
 just test
 ```
 
 ## Verify a change
 
-Load the ESP environment and download the speech models before running the
-full quality gate. Every chip build of the demo needs the models.
+Load the ESP environment, fetch the PicoTTS submodule, and download the speech
+models before running the full quality gate. Every chip build of the microphone
+demo needs the models.
 
 ```sh
 . "$HOME/export-esp.sh"
+git submodule update --init
 just download_oido_assets
 just fmt
 just check
