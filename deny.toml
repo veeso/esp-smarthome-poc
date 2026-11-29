@@ -35,7 +35,9 @@ allow = [
   "Zlib",
 ]
 confidence-threshold = 0.8
-exceptions = []
+exceptions = [
+  { crate = "oido-rs", allow = ["GPL-3.0-only"] },
+]
 
 [licenses.private]
 ignore = false

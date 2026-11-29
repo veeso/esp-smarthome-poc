@@ -18,10 +18,12 @@ just test
 
 ## Verify a change
 
-Load the ESP environment before running the full quality gate.
+Load the ESP environment and download the speech models before running the
+full quality gate. Every chip build of the demo needs the models.
 
 ```sh
 . "$HOME/export-esp.sh"
+just download_oido_assets
 just fmt
 just check
 ```
