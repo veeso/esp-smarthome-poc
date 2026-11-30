@@ -3,8 +3,22 @@
 //! The crate is `no_std` and depends on no HAL, so the same code runs in the
 //! ESP32-S3 firmware and in tests on a regular computer. Chip setup, linker
 //! scripts, and the heap belong to the firmware crate.
+//!
+//! Three services hold one conversation per wake phrase, and talk only through
+//! the messages of [`protocol`]. `VoiceInput` listens and keeps the state of
+//! [`voice_input`], `CommandProcessor` acts on commands and `SpeechOutput`
+//! speaks the replies. The messages flow
+//! `VoiceInput → CommandProcessor → SpeechOutput → VoiceInput`.
 
 #![no_std]
+
+extern crate alloc;
+
+pub mod protocol;
+pub mod recognition;
+pub mod services;
+pub mod stand_in;
+pub mod voice_input;
 
 /// Returns the greeting the firmware logs at startup.
 ///
