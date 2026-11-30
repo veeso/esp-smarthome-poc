@@ -1,0 +1,35 @@
+[package]
+name = "esp-smarthome-hw"
+version.workspace = true
+authors.workspace = true
+categories = ["embedded", "no-std"]
+edition.workspace = true
+include = [
+  "Cargo.toml",
+  "../../LICENSE",
+  "../../README.md",
+  "build.rs",
+  "src/**",
+]
+keywords = ["esp32s3", "i2s", "smart-home"]
+license.workspace = true
+publish = false
+readme = "../../README.md"
+repository.workspace = true
+rust-version.workspace = true
+description = "Microphone, speaker amplifier, and LED drivers of the ESP32 smart home controller"
+
+[features]
+mock = []
+
+[target.xtensa-esp32s3-none-elf.dependencies]
+embassy-sync = { workspace = true }
+embassy-time = { workspace = true }
+esp-hal = { workspace = true, features = ["esp32s3", "log-04", "unstable"] }
+static_cell = { workspace = true }
+
+[dev-dependencies]
+embassy-sync = { workspace = true }
+
+[lints]
+workspace = true

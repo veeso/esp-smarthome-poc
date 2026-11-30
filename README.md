@@ -17,6 +17,9 @@ The workspace has these crates:
 
 - `crates/esp-smarthome` is the hardware-independent `no_std` library. It
   builds for the ESP32-S3 and for Linux x86_64, where its tests run.
+- `crates/esp-smarthome-hw` drives the microphone, speaker amplifier, and LEDs.
+  Its traits and test doubles build on Linux x86_64; its ESP32-S3 drivers build
+  only for the chip.
 - `crates/esp-smarthome-poc` is the ESP32-S3 firmware.
 - `crates/mic-stt-demo` is the ESP32-S3 firmware of the microphone demo.
 
@@ -40,6 +43,17 @@ result. Start with the [parts list](docs/hardware.md), then follow the
   outcome into a reply for [speaker playback][speaker].
 
 See [Contributing](CONTRIBUTING.md) to work on a module.
+
+## Use speaker playback in firmware
+
+Before calling `Speaker::play` on the ESP32-S3, link and initialize an Embassy
+time driver so the DMA waits can time out. For example, enable the `embassy`
+feature of `esp-rtos` and call `esp_rtos::start` as shown in the
+[microphone demo startup](crates/mic-stt-demo/src/firmware.rs).
+With the default `esp-rtos` timer queue, call `Speaker::play` from an Embassy
+task. If you use a different executor, use a time driver and timer queue
+compatible with it; the default queue panics when a playback timeout tries to
+register a non-Embassy waker.
 
 ## Install the tools
 
@@ -95,8 +109,9 @@ ESP32-S3-WROOM-1-N16R8 (16 MiB flash) and on the ESP32-S3-DevKitC-1-N32R16V
 (32 MiB flash).
 
 It uses only the microphone and the green LED of the
-[wiring diagram](docs/wiring.md). Leave GPIO7, GPIO8 and the amplifier
-unconnected.
+[wiring diagram](docs/wiring.md). Leave GPIO7, GPIO8, GPIO12, and the amplifier
+unconnected. The demo reserves GPIO12 and drives it low to keep the amplifier
+shut down.
 
 | DevKit pin | Connect to                        |
 | ---------- | --------------------------------- |
@@ -218,9 +233,9 @@ and builds documentation with warnings denied for both targets, checks the
 dependency policy, and runs the tests.
 
 `just test` runs the tests on your computer with cargo-nextest, followed by
-the documentation tests of the libraries. The first argument of `just test` is
-passed to nextest; the optional second one is passed to the documentation test
-command:
+the documentation tests of the libraries with `esp-smarthome-hw/mock` enabled.
+The first argument of `just test` is passed to nextest; the optional second one
+is passed to the documentation test command:
 
 ```sh
 just test "-E 'test(greeting)'"

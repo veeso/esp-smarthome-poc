@@ -6,8 +6,10 @@ Start with the [toolchain setup](README.md#install-the-tools) and read the
 ## Work on a module
 
 Keep device capabilities, catalog lookup and turn handling in the
-`esp-smarthome` library so they can be exercised on a computer. Keep GPIO,
-I²S, memory setup and board wiring in the `esp-smarthome-poc` firmware.
+`esp-smarthome` library so they can be exercised on a computer. Keep the
+controller's microphone, amplifier and LED interfaces and their GPIO and
+I²S drivers in `esp-smarthome-hw`. Firmware owns memory setup and passes
+the board's pins and peripherals to the drivers.
 
 Add a focused host test for a behavior change, document public Rust items
 with rustdoc, and run the library tests from the workspace root.
