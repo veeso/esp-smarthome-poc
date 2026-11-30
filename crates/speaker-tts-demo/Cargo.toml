@@ -1,0 +1,36 @@
+[package]
+name = "speaker-tts-demo"
+version.workspace = true
+authors.workspace = true
+categories = ["embedded", "no-std"]
+edition.workspace = true
+keywords = ["esp32s3", "speaker", "text-to-speech"]
+license.workspace = true
+publish = false
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ESP32-S3 demo that speaks built-in phrases through an I²S speaker with PicoTTS"
+
+[dependencies]
+picotts = { workspace = true }
+
+[target.'cfg(target_os = "none")'.dependencies]
+embassy-executor = { workspace = true }
+embassy-time = { workspace = true }
+esp-alloc = { workspace = true, features = ["esp32s3"] }
+esp-backtrace = { workspace = true, features = ["esp32s3", "panic-handler", "println"] }
+esp-bootloader-esp-idf = { workspace = true, features = ["esp32s3", "log-04"] }
+esp-hal = { workspace = true, features = ["esp32s3", "log-04", "unstable"] }
+esp-println = { workspace = true, features = ["esp32s3", "log-04"] }
+esp-rtos = { workspace = true, features = ["embassy", "esp-alloc", "esp32s3", "log-04"] }
+esp-smarthome-hw = { workspace = true }
+log = { workspace = true }
+
+[[bin]]
+name = "speaker-tts-demo"
+path = "src/main.rs"
+bench = false
+
+[lints]
+workspace = true

@@ -8,13 +8,16 @@ host_cargo := "cargo +" + host_toolchain
 firmware := "esp-smarthome-poc"
 
 # Packages that build and test on regular computers.
-host_packages := "--package esp-smarthome --package esp-smarthome-hw --package mic-stt-demo"
+host_packages := "--package esp-smarthome --package esp-smarthome-hw --package mic-stt-demo --package picotts --package speaker-tts-demo"
 
 # Microphone speech-to-text demo firmware.
 mic_demo := "mic-stt-demo"
 
+# Speaker text-to-speech demo firmware.
+speaker_demo := "speaker-tts-demo"
+
 # Library packages, whose documentation and doctests run on regular computers.
-host_libraries := "--package esp-smarthome --package esp-smarthome-hw"
+host_libraries := "--package esp-smarthome --package esp-smarthome-hw --package picotts"
 
 # Folder of the downloaded Oído models and test clips.
 oido_assets_dir := "models/oido"
@@ -81,6 +84,11 @@ run args="":
 [group('build')]
 run_mic_demo board args="":
   cargo run --locked --release --package {{ mic_demo }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 {{ if board == "n16r8" { "--flash-size 16mb --flash-mode qio --flash-freq 80mhz" } else if board == "n32r16v" { "--flash-size 32mb" } else { error("board must be n16r8 or n32r16v") } }}"' {{ args }}
+
+# Flash the speaker demo in release mode and open the serial monitor; board is n16r8 or n32r16v.
+[group('build')]
+run_speaker_demo board args="":
+  cargo run --locked --release --package {{ speaker_demo }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 {{ if board == "n16r8" { "--flash-size 16mb --flash-mode qio --flash-freq 80mhz" } else if board == "n32r16v" { "--flash-size 32mb" } else { error("board must be n16r8 or n32r16v") } }}"' {{ args }}
 
 # Open the serial monitor without flashing.
 [group('build')]

@@ -1,1 +1,2 @@
+doc-valid-idents = ["..", "PicoTTS"]
 stack-size-threshold = 1024

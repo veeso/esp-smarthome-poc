@@ -1,0 +1,49 @@
+picotts
+=======
+
+This crate builds on the SVOX PicoTTS engine and on DiUS esp-picotts, both
+licensed under the Apache License, Version 2.0. See LICENSE in this
+directory for the full text of the license.
+
+Attribution notices from third_party/esp-picotts/pico/lib/NOTICE:
+
+   Copyright (C) 2008-2009 SVOX AG, Baslerstr. 30, 8048 Zuerich, Switzerland
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+Copyright notices of the sources that csrc/ derives from:
+
+   csrc/picopal.c, from pico/lib/picopal.c:
+   Copyright (C) 2008-2009 SVOX AG, Baslerstr. 30, 8048 Zuerich, Switzerland
+
+   csrc/picorsrc_mem.c, from esp_picorsrc.c, which includes
+   pico/lib/picorsrc.c:
+   Copyright (C) 2024 DiUS Computing Pty Ltd.
+   Copyright (C) 2008-2009 SVOX AG, Baslerstr. 30, 8048 Zuerich, Switzerland
+
+Modifications:
+
+ - csrc/picopal.c: the string, formatting, memory, file, and timer functions
+   no longer call the C library; picopal_atoi accumulates in an unsigned
+   type, so that an out-of-range number wraps instead of overflowing; and
+   picopal_quick_exp clears the low word of its result instead of leaving it
+   uninitialized.
+ - csrc/picorsrc_mem.c: the in-memory loader takes the size of the
+   resource; checks the bounds of the outer header and of the declared data
+   length; rejects a misaligned resource, a header too long for the header
+   parser, an empty data area, and a data area that does not start at a
+   multiple of 4 bytes; reads bytes as unsigned; combines the bytes of the
+   data length with a bitwise OR; and never treats the borrowed resource
+   memory as allocated.
+ - csrc/include/endian.h: defines a little-endian byte order for
+   picopltf.h on every target.
+ - build.rs compiles the PicoTTS sources with -fno-strict-aliasing and
+   -fwrapv. The PicoTTS and esp-picotts sources in third_party/ are not
+   modified.

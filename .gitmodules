@@ -1,0 +1,3 @@
+[submodule "third_party/esp-picotts"]
+	path = third_party/esp-picotts
+	url = https://github.com/DiUS/esp-picotts.git

@@ -12,6 +12,7 @@ repository = "https://github.com/veeso/esp-smarthome-poc"
 rust-version = "1.97"
 
 [workspace.dependencies]
+cc = "1"
 embassy-executor = "0.10"
 embassy-sync = "0.8"
 embassy-time = "0.5"
@@ -24,7 +25,8 @@ esp-rtos = "0.4"
 esp-smarthome = { path = "crates/esp-smarthome", version = "0.1" }
 esp-smarthome-hw = { path = "crates/esp-smarthome-hw", version = "0.1" }
 log = "0.4"
-oido = { package = "oido-rs", version = "0.1" }
+oido-rs = "0.1"
+picotts = { path = "crates/picotts", version = "0.1" }
 static_cell = "2"
 
 [workspace.lints.rust]

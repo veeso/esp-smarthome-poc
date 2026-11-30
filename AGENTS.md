@@ -9,11 +9,15 @@ bare-metal Rust. It is a virtual Cargo workspace: the hardware-independent
 `no_std` library lives in `crates/esp-smarthome`, and the firmware lives in
 `crates/esp-smarthome-poc`. The “smart home” microphone demo firmware lives in
 `crates/mic-stt-demo`, and depends on the published `oido-rs` crate, a `no_std`
-Oído speech-to-text port. The setup follows `veeso/esp-agent`.
+Oído speech-to-text port. The speaker text-to-speech demo firmware lives in
+`crates/speaker-tts-demo`, and speaks through `crates/picotts`, the `no_std`
+bindings to the PicoTTS C engine. PicoTTS sources and voices come from the
+`third_party/esp-picotts` git submodule. The setup follows `veeso/esp-agent`.
 
 The toolchain is the espup `esp` toolchain 1.97.0.0 with edition 2024. The
-library also builds and tests on regular computers with the standard Rust
-toolchain 1.97. Keep these synchronized:
+libraries and the hardware-independent modules of the demos also build and test
+on regular computers with the standard Rust toolchain 1.97. Keep these
+synchronized:
 
 - `rust-toolchain.toml`
 - `workspace.package.rust-version` in `Cargo.toml`
@@ -45,9 +49,19 @@ toolchain 1.97. Keep these synchronized:
 - `crates/mic-stt-demo/src/main.rs` is the microphone demo entry point.
   Hardware-independent logic lives in `state.rs`, `wake.rs`, and `pcm.rs`,
   and the chip code under `firmware/`. Its `build.rs` requires the Oído models.
+- `crates/picotts/src/lib.rs` contains the safe PicoTTS API, and `ffi.rs` the C
+  declarations. Its `build.rs` compiles the C core of the submodule, with the
+  replacement file and platform layers in `csrc/`. The crate is licensed under
+  Apache-2.0.
+- `crates/speaker-tts-demo/src/main.rs` is the speaker demo entry point.
+  Hardware-independent logic lives in `phrases.rs`, and the chip code in
+  `firmware.rs` and under `firmware/`. It plays through the speaker driver of
+  `esp-smarthome-hw`.
+- `third_party/esp-picotts` is a pinned git submodule. Never edit the files in
+  it. Run `git submodule update --init` before building.
 - The Oído models and test clips are downloaded into the ignored `models/oido/`
-  directory. Every chip build of the demo needs the models, and its bench
-  example also needs the clips.
+  directory. Every chip build of the microphone demo needs the models, and its
+  bench example also needs the clips.
 - `.cargo/config.toml` sets the default target, runner, and build flags.
   `.cargo/esp-config.toml` holds user and runtime settings such as `ESP_LOG`.
 - Put logic that does not touch hardware in the library, so it can be tested.
@@ -61,6 +75,10 @@ toolchain 1.97. Keep these synchronized:
 - `just run` flashes the board and opens the monitor.
 - `just run_mic_demo <board>` flashes the microphone demo and opens the
   monitor; `<board>` is `n16r8` or `n32r16v`.
+- `just run_speaker_demo <board>` flashes the speaker demo and opens the
+  monitor; `<board>` is `n16r8` or `n32r16v`.
+- Run `git submodule update --init` once before building, because `picotts`
+  compiles the submodule.
 - Run `just download_oido_assets` once before building the whole workspace for
   the chip, including through `just check`.
 
@@ -92,6 +110,7 @@ just build_host
 just release
 just run
 just run_mic_demo n16r8
+just run_speaker_demo n16r8
 just monitor
 just test
 just coverage
@@ -125,6 +144,7 @@ The local recipes expect:
 - espflash.
 - just.
 - curl and shasum for `just download_oido_assets`.
+- A C compiler for the computer, which builds PicoTTS for the computer targets.
 - cargo-nextest for running tests.
 - dprint 0.56.1 and nightly rustfmt.
 - cargo-deny.
@@ -155,6 +175,7 @@ passed or silently replace the repository command with a weaker check.
 - Declare explicit least-privilege permissions.
 - Set `persist-credentials: false` on checkout steps unless later authenticated
   Git operations are explicitly required.
+- Set `submodules: true` on the checkout step of jobs that compile the code.
 - Never interpolate attacker-controlled GitHub expressions directly into a
   shell script. Pass values through `env` and quote the shell variable.
 

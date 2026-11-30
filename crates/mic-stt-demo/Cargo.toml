@@ -13,7 +13,7 @@ rust-version.workspace = true
 description = "ESP32-S3 demo that wakes on “smart home” and prints the transcript of the next spoken command"
 
 [dependencies]
-oido = { workspace = true }
+oido-rs = { workspace = true }
 
 [target.'cfg(target_os = "none")'.dependencies]
 embassy-executor = { workspace = true }
