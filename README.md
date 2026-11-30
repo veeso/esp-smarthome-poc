@@ -10,7 +10,7 @@ A voice-controlled lamp on the ESP32-S3, written in bare-metal Rust. In the
 planned demo, you say “smart home” to wake the controller. A green LED comes
 on while it listens for your command. Say “turn on the lamp” and the red lamp
 lights up, followed by a spoken confirmation.
-The current firmware logs a greeting over USB. A separate
+The current firmware logs three scripted conversations over USB. A separate
 [microphone demo](#run-the-microphone-demo) transcribes speech on the board,
 and a [speaker demo](#run-the-speaker-demo) speaks built-in phrases.
 
@@ -21,7 +21,8 @@ The workspace has these crates:
 - `crates/esp-smarthome-hw` drives the microphone, speaker amplifier, and LEDs.
   Its traits and test doubles build on Linux x86_64; its ESP32-S3 drivers build
   only for the chip.
-- `crates/esp-smarthome-poc` is the ESP32-S3 firmware.
+- `crates/esp-smarthome-poc` is the ESP32-S3 firmware, which runs the
+  controller services.
 - `crates/mic-stt-demo` is the ESP32-S3 firmware of the microphone demo.
 - `crates/picotts` contains the `no_std` bindings to the PicoTTS
   text-to-speech engine. It builds for the ESP32-S3 and for regular computers, where its tests
@@ -118,9 +119,15 @@ Connect an ESP32-S3 over USB, then build, flash, and open the serial monitor:
 just run
 ```
 
-The firmware logs a greeting and then idles. Reopen the monitor without
-flashing with `just monitor`. The log level defaults to `info` and is set by
-`ESP_LOG` in `.cargo/esp-config.toml`.
+The firmware runs the three controller services with scripted stand-ins
+and logs three conversations. The first asks a question and accepts the answer.
+A command between wakes is ignored. The second wake runs a plain command,
+and the third asks a question that is cancelled after ten seconds of silence.
+The real microphone, command handling and speaker replace the stand-ins in
+later steps.
+
+Reopen the monitor without flashing with `just monitor`. The log level
+defaults to `info` and is set by `ESP_LOG` in `.cargo/esp-config.toml`.
 
 ## Run the microphone demo
 

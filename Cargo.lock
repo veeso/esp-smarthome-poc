@@ -836,6 +836,9 @@ dependencies = [
 [[package]]
 name = "esp-smarthome"
 version = "0.1.0"
+dependencies = [
+ "embassy-sync 0.8.0",
+]
 
 [[package]]
 name = "esp-smarthome-hw"
@@ -851,11 +854,15 @@ dependencies = [
 name = "esp-smarthome-poc"
 version = "0.1.0"
 dependencies = [
+ "embassy-executor",
+ "embassy-sync 0.8.0",
+ "embassy-time",
  "esp-alloc",
  "esp-backtrace",
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-println",
+ "esp-rtos",
  "esp-smarthome",
  "log",
 ]
