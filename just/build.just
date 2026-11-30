@@ -8,13 +8,13 @@ host_cargo := "cargo +" + host_toolchain
 firmware := "esp-smarthome-poc"
 
 # Packages that build and test on regular computers.
-host_packages := "--package esp-smarthome --package mic-stt-demo"
+host_packages := "--package esp-smarthome --package esp-smarthome-hw --package mic-stt-demo"
 
 # Microphone speech-to-text demo firmware.
 mic_demo := "mic-stt-demo"
 
 # Library packages, whose documentation and doctests run on regular computers.
-host_libraries := "--package esp-smarthome"
+host_libraries := "--package esp-smarthome --package esp-smarthome-hw"
 
 # Folder of the downloaded Oído models and test clips.
 oido_assets_dir := "models/oido"

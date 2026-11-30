@@ -838,6 +838,16 @@ name = "esp-smarthome"
 version = "0.1.0"
 
 [[package]]
+name = "esp-smarthome-hw"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "esp-hal",
+ "static_cell",
+]
+
+[[package]]
 name = "esp-smarthome-poc"
 version = "0.1.0"
 dependencies = [
@@ -1267,6 +1277,7 @@ dependencies = [
  "esp-hal",
  "esp-println",
  "esp-rtos",
+ "esp-smarthome-hw",
  "log",
  "oido-rs",
  "static_cell",

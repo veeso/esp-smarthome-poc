@@ -13,7 +13,6 @@
 
 mod cores;
 mod heap;
-mod mic;
 mod stt;
 
 use alloc::boxed::Box;
@@ -25,11 +24,19 @@ use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::gpio::{Level, Output, OutputConfig};
 use esp_hal::timer::timg::TimerGroup;
+use esp_smarthome_hw::esp32s3::{Mic, microphone};
+use esp_smarthome_hw::{MicError, Microphone};
 use log::{info, warn};
 use oido::{BLOCK_SAMPLES, PREROLL_SAMPLES, SegmentEvent, Segmenter, SegmenterConfig};
 
+// The microphone driver and speech engine must agree on the audio format.
+const _: () = assert!(esp_smarthome_hw::BLOCK_SAMPLES == BLOCK_SAMPLES);
+const _: () = assert!(
+    esp_smarthome_hw::SAMPLE_RATE_HZ == oido::SAMPLE_RATE_HZ,
+    "the microphone driver and Oído must use the same sample rate"
+);
+
 use self::cores::SecondCore;
-use self::mic::{Mic, MicError};
 use self::stt::Stt;
 use crate::pcm::HighPass;
 use crate::state::{COMMAND_MAX_MS, COMMAND_WAIT_MS, Effect, Event, Machine, State, WAKE_MAX_MS};
@@ -103,12 +110,14 @@ async fn main(_spawner: Spawner) -> ! {
 
     // The green LED, active high.
     let led = Output::new(peripherals.GPIO11, Level::Low, OutputConfig::default());
-    let mut mic = Mic::new(
+    // GPIO12 stays low to keep the amplifier shut down.
+    let mut mic = microphone(
         peripherals.I2S0,
         peripherals.DMA_CH0,
         peripherals.GPIO4,
         peripherals.GPIO5,
         peripherals.GPIO6,
+        peripherals.GPIO12,
     )
     .expect("the I2S configuration should be valid");
 
