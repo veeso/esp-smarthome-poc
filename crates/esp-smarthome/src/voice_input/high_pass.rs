@@ -21,6 +21,17 @@ impl HighPass {
     const A2: f32 = 0.945_978;
 
     /// A filter at rest.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use esp_smarthome::voice_input::high_pass::HighPass;
+    ///
+    /// let mut pcm = [-3_000; 16_000];
+    /// HighPass::new().process(&mut pcm);
+    /// assert!(pcm[8_000..].iter().all(|sample: &i16| sample.abs() <= 1));
+    /// ```
+    #[must_use]
     pub const fn new() -> Self {
         Self { s1: 0.0, s2: 0.0 }
     }
@@ -48,6 +59,11 @@ impl HighPass {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
+    use alloc::vec;
+    use alloc::vec::Vec;
+
     use super::*;
 
     /// Gain of `filter` for a sine of `hertz`, in decibels, once settled.

@@ -1,33 +1,81 @@
-//! The `VoiceInput` task, which hears a script instead of a microphone.
+//! The `VoiceInput` service.
+//!
+//! It listens for “smart home”, records one command, sends its transcript and
+//! waits for playback. Its listener connects the microphone to the shared
+//! speech runtime.
 
-use embassy_time::Timer;
-use esp_smarthome::recognition::RECOGNITION;
-use esp_smarthome::services::input_step;
-use esp_smarthome::voice_input::{State, VoiceInput};
-use log::info;
+mod indicator;
+mod listener;
 
+use alloc::boxed::Box;
+
+use embassy_time::Instant;
+use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR1};
+use esp_smarthome::voice_input::VoiceInput;
+use esp_smarthome::voice_input::listener::listen_step;
+use esp_smarthome_hw::esp32s3::{Led, Mic};
+use esp_smarthome_speech::microphone::Microphone;
+use esp_smarthome_speech::second_core::SecondCore;
+use esp_smarthome_speech::speech_to_text::SpeechToText;
+
+use self::indicator::Indicator;
+use self::listener::Listener;
 use crate::channels::{FINISHED, REQUESTS};
 
-/// Plays the recognition script, and sends what it hears as requests.
-#[embassy_executor::task]
-pub async fn run() {
-    let mut input = VoiceInput::new();
-    let mut script = RECOGNITION.iter().copied();
-    loop {
-        let was_on = input.state().indicator_on();
-        let recognize = async || Some(script.next()?.hear(Timer::after_millis).await);
-        if !input_step(&mut input, &REQUESTS, &FINISHED, recognize).await {
-            break;
-        }
-        log_state(input.state(), was_on);
-    }
-    info!("script finished");
+/// The hardware that [`run`] drives.
+#[derive(Debug)]
+pub struct Service {
+    listener: Listener,
+    indicator: Indicator,
 }
 
-fn log_state(state: State, was_on: bool) {
-    if state.indicator_on() != was_on {
-        let led = if state.indicator_on() { "on" } else { "off" };
-        info!("green LED {led}");
+impl Service {
+    /// Starts the second core, loads the speech models and sets up the capture.
+    ///
+    /// The service lives as long as the program, so call this once, after the
+    /// heaps are set up and the scheduler runs.
+    ///
+    /// # Panics
+    ///
+    /// Panics when called a second time, or when a model fails to load.
+    #[expect(
+        clippy::large_stack_frames,
+        reason = "one-time driver setup uses the main core stack"
+    )]
+    pub fn new(
+        mic: Mic,
+        led: Led,
+        cpu_control: CPU_CTRL<'static>,
+        int1: FROM_CPU_INTR1<'static>,
+    ) -> &'static mut Self {
+        let second_core: &'static SecondCore =
+            Box::leak(Box::new(SecondCore::start(cpu_control, int1)));
+        let stt = SpeechToText::load(second_core);
+        let microphone = Microphone::new(mic);
+        Box::leak(Box::new(Self {
+            listener: Listener::new(microphone, stt),
+            indicator: Indicator::new(led),
+        }))
     }
-    info!("listening for {listen:?}", listen = state.listen());
+}
+
+/// Listens for the wake phrase and the commands, and sends them as requests.
+#[embassy_executor::task]
+pub async fn run(service: &'static mut Service) {
+    let Service {
+        listener,
+        indicator,
+    } = service;
+    let mut input = VoiceInput::new();
+    loop {
+        listen_step(
+            &mut input,
+            &REQUESTS,
+            &FINISHED,
+            listener,
+            |on| indicator.set(on),
+            || Instant::now().as_millis(),
+        )
+        .await;
+    }
 }

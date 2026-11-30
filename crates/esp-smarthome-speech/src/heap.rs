@@ -48,13 +48,13 @@ pub fn init(psram: PSRAM<'static>) -> usize {
 /// Long-lived buffers, such as those of the models, are made while one is
 /// held. The internal RAM is then free for the buffers of each transcription.
 #[derive(Debug)]
-pub struct InternalReserve {
+pub(crate) struct InternalReserve {
     blocks: [Option<(*mut u8, Layout)>; RESERVE_BLOCKS],
 }
 
 impl InternalReserve {
     /// Takes the free internal heap, as far as it is in large enough blocks.
-    pub fn take() -> Self {
+    pub(crate) fn take() -> Self {
         let mut reserve = Self {
             blocks: [None; RESERVE_BLOCKS],
         };

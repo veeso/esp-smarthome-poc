@@ -2,6 +2,16 @@
 //!
 //! `VoiceInput` knows only what it listens for, not the conversation. The
 //! pending question belongs to `CommandProcessor`.
+//!
+//! The submodules hold the microphone side of `VoiceInput`: the wake phrase,
+//! the filter and the capture state machines. The firmware owns the hardware.
+
+pub mod command_capture;
+pub mod high_pass;
+pub mod listener;
+pub mod speech;
+pub mod wake_detector;
+pub mod wake_phrase;
 
 use crate::protocol::{Next, PlaybackFinished, Request};
 

@@ -15,7 +15,6 @@
 extern crate alloc;
 
 pub mod protocol;
-pub mod recognition;
 pub mod services;
 pub mod stand_in;
 pub mod voice_input;

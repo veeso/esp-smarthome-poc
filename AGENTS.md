@@ -44,11 +44,20 @@ synchronized:
 - `crates/esp-smarthome/src/lib.rs` contains the library API and its focused
   unit tests. The library depends on no HAL, enables no chip features, and must
   build for both the ESP32-S3 and Linux x86_64.
-- `crates/esp-smarthome-poc/src/main.rs` is the firmware entry point, and its
-  `build.rs` configures the linker.
+- `crates/esp-smarthome/src/voice_input.rs` holds the conversation state of
+  `VoiceInput`. Its submodules hold the wake phrase, the high-pass filter, and
+  the wake detector and command capture state machines.
+- `crates/esp-smarthome-poc/src/main.rs` is the firmware entry point.
+  `voice_input.rs` connects the indicator and listener under `voice_input/`
+  to the library's capture and playback sequencing.
+- `crates/esp-smarthome-speech` holds the ESP32-S3 speech runtime shared by
+  the controller and microphone demo. Its modules configure the heaps, start
+  the second core, load Oído, and capture filtered microphone audio with the
+  shared segmenter settings.
+  Its build script checks for both models.
 - `crates/mic-stt-demo/src/main.rs` is the microphone demo entry point.
-  Hardware-independent logic lives in `state.rs`, `wake.rs`, and `pcm.rs`,
-  and the chip code under `firmware/`. Its `build.rs` requires the Oído models.
+  `state.rs` uses the library's wake matcher. After its raw microphone
+  self-test, `firmware.rs` uses the shared speech runtime for capture.
 - `crates/picotts/src/lib.rs` contains the safe PicoTTS API, and `ffi.rs` the C
   declarations. Its `build.rs` compiles the C core of the submodule, with the
   replacement file and platform layers in `csrc/`. The crate is licensed under
@@ -60,8 +69,8 @@ synchronized:
 - `third_party/esp-picotts` is a pinned git submodule. Never edit the files in
   it. Run `git submodule update --init` before building.
 - The Oído models and test clips are downloaded into the ignored `models/oido/`
-  directory. Every chip build of the microphone demo needs the models, and its
-  bench example also needs the clips.
+  directory. Every chip build of the controller firmware and the microphone demo
+  needs the models, and the demo's bench example also needs the clips.
 - `.cargo/config.toml` sets the default target, runner, and build flags.
   `.cargo/esp-config.toml` holds user and runtime settings such as `ESP_LOG`.
 - Put logic that does not touch hardware in the library, so it can be tested.
@@ -71,8 +80,10 @@ synchronized:
 
 - Load `$HOME/export-esp.sh` before building the firmware.
 - Avoid `std`; use `core` and embedded-friendly crates.
-- `alloc` is enabled. If allocations fail, adjust `HEAP_SIZE` in the firmware.
-- `just run` flashes the board and opens the monitor.
+- `alloc` is enabled. If allocations fail, adjust the heap sizes in the
+  shared speech runtime's `heap.rs`.
+- `just run <board>` flashes the board and opens the monitor; `<board>` is
+  `n16r8` or `n32r16v`.
 - `just run_mic_demo <board>` flashes the microphone demo and opens the
   monitor; `<board>` is `n16r8` or `n32r16v`.
 - `just run_speaker_demo <board>` flashes the speaker demo and opens the
@@ -108,7 +119,7 @@ just build
 just build_s3
 just build_host
 just release
-just run
+just run n16r8
 just run_mic_demo n16r8
 just run_speaker_demo n16r8
 just monitor

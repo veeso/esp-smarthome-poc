@@ -74,10 +74,10 @@ build args="": (build_s3 args) (build_host args)
 [group('build')]
 release args="": (build_s3 ("--release " + args)) (build_host ("--release " + args))
 
-# Flash the firmware to the ESP32-S3 in release mode and open the serial monitor.
+# Flash the firmware in release mode and open the serial monitor; board is n16r8 or n32r16v.
 [group('build')]
-run args="":
-  cargo run --locked --release --package {{ firmware }} {{ args }}
+run board args="":
+  cargo run --locked --release --package {{ firmware }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 {{ if board == "n16r8" { "--flash-size 16mb --flash-mode qio --flash-freq 80mhz" } else if board == "n32r16v" { "--flash-size 32mb" } else { error("board must be n16r8 or n32r16v") } }}"' {{ args }}
 
 # Flash the microphone demo in release mode and open the serial monitor; board is n16r8 or n32r16v.
 # The N16R8 has quad flash, which reads the models at QIO 80 MHz instead of the default DIO 40 MHz.
