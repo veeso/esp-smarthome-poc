@@ -1,23 +1,41 @@
-//! The `SpeechOutput` task, which logs replies instead of speaking them.
+//! The `SpeechOutput` service, which speaks each reply with PicoTTS.
 
-use embassy_time::Timer;
-use esp_smarthome::services::play_reply;
-use log::info;
+mod voice;
 
+use alloc::boxed::Box;
+
+use esp_smarthome::speech_output::speak_step;
+use esp_smarthome_hw::esp32s3::Speaker;
+
+use self::voice::Voice;
 use crate::channels::{FINISHED, REPLIES};
 
-/// Simulated playback time of a reply.
-const PLAYBACK_MS: u64 = 1_500;
+/// The hardware that [`run`] drives.
+#[derive(Debug)]
+pub struct Service {
+    voice: Voice,
+}
 
-/// Pretends to speak each reply, and reports when it is done.
+impl Service {
+    /// Loads the voice and sets up the playback.
+    ///
+    /// The service lives as long as the program, so call this once, after the
+    /// heaps are set up.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the voice is invalid or the engine does not fit in the heap.
+    pub fn new(speaker: Speaker) -> &'static mut Self {
+        Box::leak(Box::new(Self {
+            voice: Voice::new(speaker),
+        }))
+    }
+}
+
+/// Speaks each reply, and reports when it is done.
 #[embassy_executor::task]
-pub async fn run() {
+pub async fn run(service: &'static mut Service) {
     loop {
-        play_reply(&REPLIES, &FINISHED, async |text| {
-            info!("speaking {text:?}");
-            Timer::after_millis(PLAYBACK_MS).await;
-            Ok(())
-        })
-        .await;
+        speak_step(&REPLIES, &FINISHED, &mut service.voice).await;
     }
 }

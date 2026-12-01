@@ -91,6 +91,8 @@ pub enum Error {
     Misaligned,
     /// The text cannot be passed to the engine.
     InvalidText,
+    /// The output has insufficient room for the synthesized samples.
+    OutputFull,
     /// PicoTTS returned this status code, which is negative for errors and
     /// positive for warnings.
     Status(i32),
@@ -101,6 +103,7 @@ impl fmt::Display for Error {
         match self {
             Self::Misaligned => f.write_str("a PicoTTS resource is not aligned to 4 bytes"),
             Self::InvalidText => f.write_str("the text cannot be passed to PicoTTS"),
+            Self::OutputFull => f.write_str("the speech does not fit in the sample buffer"),
             Self::Status(code) => write!(f, "PicoTTS failed with status {code}"),
         }
     }
@@ -272,7 +275,8 @@ impl Engine {
     ///
     /// Returns [`Error::InvalidText`] if `text` contains a NUL byte, leaving
     /// `out` untouched. Returns [`Error::Status`] if PicoTTS fails; the engine
-    /// stays usable, and `out` may hold part of the speech.
+    /// stays usable, and `out` may hold part of the speech. Returns
+    /// [`Error::OutputFull`] if the output allocation fails.
     pub fn synthesize(&mut self, text: &str, out: &mut Vec<i16>) -> Result<(), Error> {
         if text.contains('\0') {
             return Err(Error::InvalidText);
@@ -340,7 +344,10 @@ impl Engine {
                     // order of the target.
                     let bytes = usize::try_from(received)
                         .expect("PicoTTS returns a non-negative number of bytes");
-                    out.extend_from_slice(&samples[..bytes / size_of::<i16>()]);
+                    let frame = &samples[..bytes / size_of::<i16>()];
+                    out.try_reserve(frame.len())
+                        .map_err(|_allocation_error| Error::OutputFull)?;
+                    out.extend_from_slice(frame);
                 }
                 code => return Err(Error::Status(code)),
             }

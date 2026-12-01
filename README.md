@@ -10,8 +10,8 @@ A voice-controlled lamp on the ESP32-S3, written in bare-metal Rust. In the
 planned demo, you say “smart home” to wake the controller. A green LED comes
 on while it listens for your command. Say “turn on the lamp” and the red lamp
 lights up, followed by a spoken confirmation.
-The current firmware listens for “smart home” and logs the next command over
-USB, with stand-ins for command handling and speech. A separate
+The current firmware listens for “smart home”, logs the next command over USB,
+and speaks a reply. Command handling is still a stand-in. A separate
 [microphone demo](#run-the-microphone-demo) transcribes speech on the board,
 and a [speaker demo](#run-the-speaker-demo) speaks built-in phrases.
 
@@ -116,12 +116,14 @@ Local recipes also use these tools:
 
 ## Flash the board
 
-Connect an ESP32-S3 over USB, with the microphone and the green LED of the
-[wiring diagram](docs/wiring.md). Download the speech models once, then flash
-the board you have, `n16r8` or `n32r16v`, and open the serial monitor:
+Connect an ESP32-S3 over USB, with the microphone, the amplifier and speaker,
+and the green LED of the [wiring diagram](docs/wiring.md). Fetch the PicoTTS
+submodule and download the speech models once, then flash the board you have,
+`n16r8` or `n32r16v`, and open the serial monitor:
 
 ```sh
 . $HOME/export-esp.sh
+git submodule update --init
 just download_oido_assets
 just run n32r16v
 ```
@@ -131,16 +133,18 @@ Then talk to it:
 1. Wait for `listening for "smart home"`, and say “smart home”.
 2. Wait for the green LED to come on, and say a command, such as “turn on the
    desk lamp”. It has to start within 10 s and may last up to 30 s.
-3. The log shows the transcript, the `request:` line of the command processor
-   and the reply it would speak. The LED goes out after the simulated
-   playback, and the next command needs a fresh “smart home”.
+3. The log shows the transcript and the `request:` line of the command
+   processor, then the speaker reads the reply aloud. The LED goes out once
+   the reply has played and the amplifier has shut down, and the next command
+   needs a fresh “smart home”.
 
 A command that names no lamp, such as “turn on the lamp”, gets a question
 back. The LED stays on, and you answer without saying “smart home”.
 
 The microphone, wake phrase and transcription work as in the
-[microphone demo](#run-the-microphone-demo). Command handling and speech are
-still stand-ins, which later steps replace.
+[microphone demo](#run-the-microphone-demo). Speech uses the PicoTTS voice of
+the [speaker demo](#run-the-speaker-demo), and command handling is still a
+stand-in that a later step replaces.
 
 Reopen the monitor without flashing with `just monitor`. The log level
 defaults to `info` and is set by `ESP_LOG` in `.cargo/esp-config.toml`.
@@ -413,9 +417,9 @@ models, which are licensed under CC BY-NC-SA 4.0 with Lokutor's terms of use,
 which exclude commercial use without a written license. See
 [Run the microphone demo](#run-the-microphone-demo).
 
-The speaker demo firmware contains the PicoTTS engine and voice from the
-`third_party/esp-picotts` submodule, which are licensed under the Apache License
-2.0. See [Run the speaker demo](#run-the-speaker-demo).
+The controller firmware and the speaker demo firmware contain the PicoTTS engine
+and voice from the `third_party/esp-picotts` submodule, which are licensed under
+the Apache License 2.0. See [Run the speaker demo](#run-the-speaker-demo).
 
 [mic]: https://github.com/veeso/esp-smarthome-poc/issues/2
 [speaker]: https://github.com/veeso/esp-smarthome-poc/issues/3

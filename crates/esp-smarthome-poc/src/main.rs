@@ -2,12 +2,14 @@
 //!
 //! Three Embassy tasks run the controller services, and talk only through
 //! channels of capacity one. `VoiceInput` uses the microphone, Oído and the
-//! green LED; `CommandProcessor` and `SpeechOutput` are still stand-ins.
+//! green LED, `SpeechOutput` speaks with PicoTTS through the amplifier, and
+//! `CommandProcessor` is still a stand-in.
 //!
 //! Flash it with `just run <board>`.
 //!
 //! The firmware links the `oido` crate, so the flashed binary as distributed is
-//! licensed under the GNU GPL version 3.
+//! licensed under the GNU GPL version 3. It also links PicoTTS and its US
+//! English voice, which are licensed under the Apache License 2.0.
 
 #![no_std]
 #![no_main]
@@ -30,7 +32,7 @@ use embassy_executor::Spawner;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::timer::timg::TimerGroup;
-use esp_smarthome_hw::esp32s3::{Led, microphone};
+use esp_smarthome_hw::esp32s3::{Led, audio};
 use log::info;
 
 // The default app descriptor required by the ESP-IDF bootloader.
@@ -51,21 +53,25 @@ async fn main(spawner: Spawner) -> ! {
 
     // The green LED, active high.
     let led = Led::new(peripherals.GPIO11);
-    // GPIO12 stays low to keep the amplifier shut down.
-    let mic = microphone(
+    // The microphone and the amplifier share the I2S bus. The amplifier
+    // starts shut down, with GPIO12 low.
+    let (mic, speaker) = audio(
         peripherals.I2S0,
         peripherals.DMA_CH0,
         peripherals.GPIO4,
         peripherals.GPIO5,
         peripherals.GPIO6,
+        peripherals.GPIO7,
         peripherals.GPIO12,
     )
     .expect("the I2S configuration should be valid");
     let service =
         voice_input::Service::new(mic, led, peripherals.CPU_CTRL, peripherals.FROM_CPU_INTR1);
+    // Loaded after Oído, which first reserves its internal RAM.
+    let speech = speech_output::Service::new(speaker);
 
     spawner.spawn(voice_input::run(service).expect("the task should be spawned once"));
     spawner.spawn(command_processor::run().expect("the task should be spawned once"));
-    spawner.spawn(speech_output::run().expect("the task should be spawned once"));
+    spawner.spawn(speech_output::run(speech).expect("the task should be spawned once"));
     core::future::pending().await
 }

@@ -25,6 +25,7 @@ esp-smarthome = { workspace = true }
 esp-smarthome-hw = { workspace = true }
 esp-smarthome-speech = { workspace = true }
 log = { workspace = true }
+picotts = { workspace = true }
 
 [[bin]]
 name = "esp-smarthome-poc"
