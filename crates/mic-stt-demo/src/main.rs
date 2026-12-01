@@ -38,23 +38,7 @@ mod firmware;
         reason = "runs on the chip; the computer build only tests it"
     )
 )]
-mod pcm;
-#[cfg_attr(
-    all(not(target_os = "none"), not(test)),
-    expect(
-        dead_code,
-        reason = "runs on the chip; the computer build only tests it"
-    )
-)]
 mod state;
-#[cfg_attr(
-    all(not(target_os = "none"), not(test)),
-    expect(
-        dead_code,
-        reason = "runs on the chip; the computer build only tests it"
-    )
-)]
-mod wake;
 
 #[cfg(not(target_os = "none"))]
 fn main() {

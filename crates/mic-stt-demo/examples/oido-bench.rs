@@ -6,16 +6,6 @@
 extern crate alloc;
 
 #[cfg(target_os = "none")]
-#[path = "../src/firmware/cores.rs"]
-mod cores;
-#[cfg(target_os = "none")]
-#[path = "../src/firmware/heap.rs"]
-mod heap;
-#[cfg(target_os = "none")]
-#[path = "../src/firmware/stt.rs"]
-mod stt;
-
-#[cfg(target_os = "none")]
 esp_bootloader_esp_idf::esp_app_desc!();
 
 #[cfg(target_os = "none")]
@@ -27,19 +17,17 @@ fn main() -> ! {
     use esp_backtrace as _;
     use esp_hal::clock::CpuClock;
     use esp_hal::timer::timg::TimerGroup;
+    use esp_smarthome_speech::heap;
+    use esp_smarthome_speech::second_core::SecondCore;
+    use esp_smarthome_speech::speech_to_text::SpeechToText;
 
     esp_println::logger::init_logger_from_env();
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     let bytes = heap::init(p.PSRAM);
     log::info!("PSRAM: {bytes} bytes");
     esp_rtos::start(TimerGroup::new(p.TIMG0).timer0, p.FROM_CPU_INTR0);
-    let worker = Box::leak(Box::new(cores::SecondCore::start(
-        p.CPU_CTRL,
-        p.FROM_CPU_INTR1,
-    )));
-    let reserve = heap::InternalReserve::take();
-    let mut engine = stt::Stt::load(worker);
-    drop(reserve);
+    let worker = Box::leak(Box::new(SecondCore::start(p.CPU_CTRL, p.FROM_CPU_INTR1)));
+    let mut engine = SpeechToText::load(worker);
 
     // Golden beam transcripts from the unmodified engine, not the WAV labels.
     for (name, wav, expected) in [

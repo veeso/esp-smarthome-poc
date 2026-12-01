@@ -857,14 +857,30 @@ dependencies = [
  "embassy-executor",
  "embassy-sync 0.8.0",
  "embassy-time",
- "esp-alloc",
  "esp-backtrace",
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-println",
  "esp-rtos",
  "esp-smarthome",
+ "esp-smarthome-hw",
+ "esp-smarthome-speech",
  "log",
+]
+
+[[package]]
+name = "esp-smarthome-speech"
+version = "0.1.0"
+dependencies = [
+ "embassy-time",
+ "esp-alloc",
+ "esp-hal",
+ "esp-rtos",
+ "esp-smarthome",
+ "esp-smarthome-hw",
+ "log",
+ "oido-rs",
+ "static_cell",
 ]
 
 [[package]]
@@ -1281,10 +1297,11 @@ dependencies = [
  "esp-hal",
  "esp-println",
  "esp-rtos",
+ "esp-smarthome",
  "esp-smarthome-hw",
+ "esp-smarthome-speech",
  "log",
  "oido-rs",
- "static_cell",
 ]
 
 [[package]]

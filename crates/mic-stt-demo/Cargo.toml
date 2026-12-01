@@ -13,6 +13,7 @@ rust-version.workspace = true
 description = "ESP32-S3 demo that wakes on “smart home” and prints the transcript of the next spoken command"
 
 [dependencies]
+esp-smarthome = { workspace = true }
 oido-rs = { workspace = true }
 
 [target.'cfg(target_os = "none")'.dependencies]
@@ -25,8 +26,8 @@ esp-hal = { workspace = true, features = ["esp32s3", "log-04", "unstable"] }
 esp-println = { workspace = true, features = ["esp32s3", "log-04"] }
 esp-rtos = { workspace = true, features = ["embassy", "esp-alloc", "esp32s3", "log-04"] }
 esp-smarthome-hw = { workspace = true }
+esp-smarthome-speech = { workspace = true }
 log = { workspace = true }
-static_cell = { workspace = true }
 
 [[bin]]
 name = "mic-stt-demo"

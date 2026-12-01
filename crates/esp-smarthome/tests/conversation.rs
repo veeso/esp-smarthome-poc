@@ -1,6 +1,5 @@
 //! Runs the three controller services together over capacity-one channels.
 
-use core::future::ready;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 use std::cell::Cell;
@@ -8,7 +7,6 @@ use std::cell::Cell;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::channel::Channel;
 use esp_smarthome::protocol::{Next, PlaybackError, PlaybackFinished, Request, SpokenReply};
-use esp_smarthome::recognition::{RECOGNITION, Recognition};
 use esp_smarthome::services;
 use esp_smarthome::stand_in::CommandProcessor;
 use esp_smarthome::voice_input::{Event, State, VoiceInput};
@@ -266,33 +264,6 @@ fn should_cancel_a_question_that_failed_to_play() {
 }
 
 #[test]
-fn should_play_the_firmware_script() {
-    let mut controller = Controller::new();
-    for event in RECOGNITION {
-        controller.hear(ready_now(event.hear(|_| ready(()))));
-    }
-    let trace = controller.take_trace();
-    let replies: Vec<&str> = trace
-        .iter()
-        .filter_map(|message| match message {
-            Message::Reply(reply) => Some(reply.text.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        replies,
-        [
-            QUESTION,
-            "Floor lamp turned on",
-            "Floor lamp turned off",
-            QUESTION
-        ]
-    );
-    assert_eq!(trace.last(), Some(&Message::Request(Request::Cancel)));
-    assert_eq!(controller.input.state(), State::AwaitWake);
-}
-
-#[test]
 fn should_end_the_conversation_for_an_unknown_lamp() {
     let mut controller = Controller::new();
     controller.hear(Event::WakeAccepted);
@@ -348,74 +319,4 @@ fn should_wait_for_playback_before_polling_recognition() {
     played.set(true);
     assert!(output.as_mut().poll(&mut cx).is_ready());
     assert!(input.as_mut().poll(&mut cx).is_ready());
-}
-
-#[test]
-fn should_use_the_same_capture_deadlines_after_wakes_and_questions() {
-    for answering in [false, true] {
-        for (capture, deadline, expected) in [
-            (Recognition::Silence, 10_000, Event::CommandMissed),
-            (
-                Recognition::Speech {
-                    onset_ms: 10_000,
-                    duration_ms: 1_000,
-                    text: "floor",
-                },
-                11_000,
-                Event::Command("floor"),
-            ),
-            (
-                Recognition::Speech {
-                    onset_ms: 10_001,
-                    duration_ms: 1,
-                    text: "floor",
-                },
-                10_000,
-                Event::CommandMissed,
-            ),
-            (
-                Recognition::Speech {
-                    onset_ms: 9_999,
-                    duration_ms: 40_000,
-                    text: "floor",
-                },
-                39_999,
-                Event::Command("floor"),
-            ),
-        ] {
-            let mut c = Controller::new();
-            c.hear(Event::WakeAccepted);
-            if answering {
-                c.hear(Event::Command("turn on the lamp"));
-                c.take_trace();
-            }
-            let now = Cell::new(0);
-            let clock = &now;
-            let capture = capture.hear(|delay| {
-                core::future::poll_fn(move |_| {
-                    if clock.get() >= delay {
-                        Poll::Ready(())
-                    } else {
-                        Poll::Pending
-                    }
-                })
-            });
-            let mut capture = pin!(capture);
-            let mut cx = Context::from_waker(Waker::noop());
-            now.set(deadline - 1);
-            assert!(capture.as_mut().poll(&mut cx).is_pending());
-            assert!(c.input.state().indicator_on());
-            now.set(deadline);
-            assert_eq!(capture.as_mut().poll(&mut cx), Poll::Ready(expected));
-            c.hear(expected);
-            if expected == Event::CommandMissed {
-                let trace = c.take_trace();
-                if answering {
-                    assert_eq!(trace, [Message::Request(Request::Cancel)]);
-                } else {
-                    assert!(trace.is_empty());
-                }
-            }
-        }
-    }
 }

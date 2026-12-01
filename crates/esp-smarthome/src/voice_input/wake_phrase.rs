@@ -3,11 +3,7 @@
 //! The speech model does not always spell the phrase right, so close
 //! spellings count as well.
 
-/// The phrase that wakes the demo.
-#[cfg_attr(
-    not(target_os = "none"),
-    expect(dead_code, reason = "only the firmware logs the phrase")
-)]
+/// The phrase that wakes the controller.
 pub const WAKE_PHRASE: &str = "smart home";
 
 /// The letters of [`WAKE_PHRASE`], without the space.
@@ -22,10 +18,10 @@ const MAX_LETTERS: usize = TARGET.len() + MAX_EDITS;
 /// Adjacent words that are joined into a candidate, as in “smar at home”.
 const MAX_WORDS: usize = 3;
 
-/// Words of the phrase that wake the demo on their own in a short transcript.
+/// Words of the phrase that wake the controller on their own in a short transcript.
 const KEYWORDS: [&[u8]; 2] = [b"smart", b"home"];
 
-/// Most words a transcript may have for a single keyword to wake the demo.
+/// Most words a transcript may have for a single keyword to wake the controller.
 const MAX_SHORT_WORDS: usize = 4;
 
 /// Tells whether `transcript` contains the wake phrase.
@@ -37,7 +33,17 @@ const MAX_SHORT_WORDS: usize = 4;
 /// Otherwise, a single word must be `smarthome`. Two or three adjacent words,
 /// joined, may differ from it by up to two letter edits, as in “smart ham” or
 /// “sm at home”. A single word gets no such leeway, so that words such as
-/// “smartphone” do not wake the demo.
+/// “smartphone” do not wake the controller.
+///
+/// # Examples
+///
+/// ```
+/// use esp_smarthome::voice_input::wake_phrase::is_wake_phrase;
+///
+/// assert!(is_wake_phrase("Smart home."));
+/// assert!(!is_wake_phrase("smartphone"));
+/// ```
+#[must_use]
 pub fn is_wake_phrase(transcript: &str) -> bool {
     let words = || {
         transcript

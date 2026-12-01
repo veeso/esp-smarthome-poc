@@ -8,6 +8,8 @@ use embassy_time::Instant;
 use log::{info, warn};
 use oido::{BeamConfig, Decoding, LanguageModel, Model, Parallel, Transcriber};
 
+use crate::heap::InternalReserve;
+
 static MODEL: &oido::Aligned<[u8]> = oido::include_aligned_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../models/oido/oido_v2b.tnm"
@@ -19,17 +21,17 @@ static LANGUAGE_MODEL: &oido::Aligned<[u8]> = oido::include_aligned_bytes!(conca
 ));
 
 /// The speech engine, which transcribes one utterance at a time.
-pub struct Stt {
+pub struct SpeechToText {
     transcriber: Transcriber<'static>,
 }
 
-impl fmt::Debug for Stt {
+impl fmt::Debug for SpeechToText {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Stt").finish_non_exhaustive()
+        f.debug_struct("SpeechToText").finish_non_exhaustive()
     }
 }
 
-impl Stt {
+impl SpeechToText {
     /// Parses the models and sets up the beam search on `parallel`.
     ///
     /// Must be called once, because the models live as long as the program.
@@ -37,7 +39,12 @@ impl Stt {
     /// # Panics
     ///
     /// Panics when a model is invalid or the decoder does not fit in the heap.
+    #[expect(
+        clippy::large_stack_frames,
+        reason = "one-time model setup uses the main core's boot stack"
+    )]
     pub fn load(parallel: &'static dyn Parallel) -> Self {
+        let _reserve = InternalReserve::take();
         let model: &'static Model<'static> = Box::leak(Box::new(
             Model::parse(&MODEL.0).unwrap_or_else(|error| failed(&error)),
         ));

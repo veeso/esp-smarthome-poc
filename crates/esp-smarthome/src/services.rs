@@ -8,7 +8,7 @@ use crate::voice_input::{Event, Listen, VoiceInput};
 
 /// Handles the next input event, polling recognition only while listening.
 ///
-/// Returns false when the recognition script ends.
+/// Returns false when `recognize` has no more events.
 pub async fn input_step<'a, M: RawMutex>(
     input: &mut VoiceInput,
     requests: &Channel<M, Request, 1>,

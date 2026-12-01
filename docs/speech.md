@@ -6,8 +6,31 @@ Oído v2B models (6.89 MiB) and US English PicoTTS (1.53 MiB) total about
 **16.24 MiB**. That exceeds the old 16 MiB budget and leaves **15.76 MiB**
 on the selected board for the STT engine, remaining firmware and partitions.
 Wake detection reuses the Oído models, so it adds no model of its own.
-This estimates one application image. The integrated image size, peak RAM
-use and microphone-to-reply latency still need measurements on the board.
+The estimate covers the planned image with agent dispatch and speech playback.
+
+The current controller release, with both Oído models and the processor and
+playback stand-ins, occupies **7,443,568 bytes** of the 16,384,000-byte app
+partition selected by `espflash` for the N32R16V. This is the application
+image without the bootloader or partition table. Reproduce the measurement
+with the repository release profile (fat LTO, size optimization, Oído at
+optimization level 3):
+
+```sh
+. "$HOME/export-esp.sh"
+just download_oido_assets
+just build_s3 '--release --package esp-smarthome-poc'
+image_dir=$(mktemp -d)
+espflash save-image --chip esp32s3 --flash-size 32mb \
+  target/xtensa-esp32s3-none-elf/release/esp-smarthome-poc \
+  "$image_dir/controller.bin"
+wc -c "$image_dir/controller.bin"
+```
+
+The command buffer reserves 966,400 bytes in PSRAM for 30 seconds of mono
+16 kHz PCM16 and 3,200 pre-roll samples. Peak internal RAM, peak PSRAM and
+time from the end of a spoken command to its final transcript are pending a
+representative board run. Record the command and its duration with the timing.
+The decoder log measures inference after the segmenter has closed the clip.
 
 ## What goes into flash
 
@@ -32,11 +55,18 @@ use and microphone-to-reply latency still need measurements on the board.
 ## Wake phrase and listening indicator
 
 While idle, the controller listens for “smart home” and the green indicator
-stays off. Detecting the phrase opens one command capture window and turns
-the green LED on. End of speech, silence timeout or a capture error
-closes the window and turns the indicator off. After a spoken reply, the
-controller resumes wake detection. Only a successful lamp command changes the
-red LED.
+is off. A match opens one command window: the indicator lights once the
+microphone records, and stays on through transcription, command handling and
+reply playback. The microphone stops when recording ends and stays stopped
+until playback finishes or input resets. Ten seconds of silence, a capture
+error or a transcript with no words ends the interaction and turns the
+indicator off. A missed initial command sends nothing. A missed answer sends
+one `Request::Cancel` so the processor clears the pending question.
+Successful question playback keeps the indicator on and opens a fresh answer
+window without a wake phrase. Failed question playback sends one
+`Request::Cancel` and turns the indicator off. All other playback completions
+turn the indicator off and return to wake detection. Only a successful lamp
+command changes the red LED.
 
 There is no separate wake-word model. The controller transcribes each short
 burst of speech with Oído and checks the text for the phrase, as the
@@ -80,7 +110,10 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
    separately during capture, recognition, dispatch and playback. Include
    Oído's working buffers and weight cache, microphone buffers, stacks and
    agent scratch. PicoTTS reports just over 1.1 MB of RAM while initialized.
-   The starter firmware configures only a 73,744-byte reclaimed heap.
+   The controller gives its allocator 73,744 bytes of reclaimed bootloader
+   RAM, another 131,072 bytes of internal RAM, and the detected octal PSRAM.
+   The worker has a separate 32 KiB internal stack. Model loading temporarily
+   reserves free internal heap blocks so long-lived buffers use PSRAM.
    [Oído memory use][oido] · [PicoTTS memory use][pico]
 4. Say “smart home” before each lamp command, then try silence and an
    unsupported phrase. Record wake detection to green indicator, end of

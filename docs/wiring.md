@@ -58,9 +58,10 @@ for fitted pull-ups before adding resistors. [ESP32-S3 I²C guide][i2c]
 ## First power-up
 
 1. Connect USB. Measure amp SD/MODE relative to GND with reset held and
-   again after release: expect less than 0.16 V in both cases. Run `just run`
-   with the ESP toolchain loaded. The current firmware prints its greeting
-   and idles. [Toolchain setup][setup]
+   again after release: expect less than 0.16 V in both cases. Run
+   `just run <board>`, where `<board>` is `n16r8` or `n32r16v`, with the ESP
+   toolchain loaded and the speech models downloaded. The current firmware
+   prints its greeting and listens for “smart home”. [Toolchain setup][setup]
 2. Once the GPIO drivers are available, toggle GPIO8 and GPIO11 separately.
    Check that GPIO8 controls the red lamp and GPIO11 controls the green indicator.
 3. Once playback is available, send a quiet tone in the left I²S slot with

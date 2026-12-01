@@ -1,6 +1,4 @@
 //! Scripted command processing for the controller.
-//!
-//! The microphone script lives in [`crate::recognition`].
 
 use alloc::format;
 use alloc::string::String;
