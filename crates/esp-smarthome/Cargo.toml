@@ -21,5 +21,8 @@ description = "Hardware-independent logic of the ESP32 smart home proof of conce
 [dependencies]
 embassy-sync = { workspace = true }
 
+[dev-dependencies]
+picotts = { workspace = true }
+
 [lints]
 workspace = true

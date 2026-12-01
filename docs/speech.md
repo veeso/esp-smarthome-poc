@@ -8,12 +8,12 @@ on the selected board for the STT engine, remaining firmware and partitions.
 Wake detection reuses the Oído models, so it adds no model of its own.
 The estimate covers the planned image with agent dispatch and speech playback.
 
-The current controller release, with both Oído models and the processor and
-playback stand-ins, occupies **7,443,568 bytes** of the 16,384,000-byte app
-partition selected by `espflash` for the N32R16V. This is the application
-image without the bootloader or partition table. Reproduce the measurement
-with the repository release profile (fat LTO, size optimization, Oído at
-optimization level 3):
+The current controller release, with both Oído models, the PicoTTS voice and
+the command processor stand-in, occupies **9,030,640 bytes** of the
+16,384,000-byte app partition selected by `espflash` for the N32R16V. This is
+the application image without the bootloader or partition table. Reproduce the
+measurement with the repository release profile (fat LTO, size optimization,
+Oído at optimization level 3):
 
 ```sh
 . "$HOME/export-esp.sh"
@@ -31,6 +31,11 @@ The command buffer reserves 966,400 bytes in PSRAM for 30 seconds of mono
 time from the end of a spoken command to its final transcript are pending a
 representative board run. Record the command and its duration with the timing.
 The decoder log measures inference after the segmenter has closed the clip.
+
+For reply playback, the controller initially reserves 320,000 bytes of PSRAM
+for ten seconds of 16 kHz PCM16. Longer replies use more memory as needed.
+If the samples do not fit, the controller reports a synthesis failure and
+keeps the amplifier off. It releases oversized buffers before listening again.
 
 ## What goes into flash
 
