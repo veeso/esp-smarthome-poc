@@ -327,6 +327,9 @@ for the chip, such as `just build`, `just lint`, `just doc`, or `just check`:
 just download_oido_assets
 ```
 
+Host builds and tests embed the potion-base-2M embedding model, which
+`just download_agent_model` fetches and the host recipes run automatically.
+
 Run `just` to list every recipe.
 
 ```sh
@@ -428,4 +431,4 @@ the Apache License 2.0. See [Run the speaker demo](#run-the-speaker-demo).
 [device]: https://github.com/veeso/esp-smarthome-poc/issues/6
 [led]: https://github.com/veeso/esp-smarthome-poc/issues/7
 [catalog]: https://github.com/veeso/esp-smarthome-poc/issues/8
-[turn]: https://github.com/veeso/esp-smarthome-poc/issues/9
+[turn]: https://github.com/veeso/esp-smarthome-poc/issues/21

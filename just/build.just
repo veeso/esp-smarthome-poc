@@ -28,6 +28,37 @@ oido_model_url := "https://huggingface.co/lokutor-ai/oido-v2-realtime-int4/resol
 # Pinned upstream commit of the Oído test clips.
 oido_clip_url := "https://raw.githubusercontent.com/lokutor-ai/oido/c8d60325ba8bffd4bad65a9ac63c713ee64d1aae/docs/demo/examples"
 
+# Folder of the downloaded potion-base-2M embedding model.
+agent_model_dir := "models/potion-base-2M"
+
+# Pinned Hugging Face revision of potion-base-2M, the one esp-agent's example uses.
+agent_model_url := "https://huggingface.co/minishlab/potion-base-2M/resolve/389b9f64be5aa4ae7a6bc6fe95ef20ce485ae5da"
+
+# Download the potion-base-2M embedding model that the command processor tests embed.
+[group('build')]
+download_agent_model:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  mkdir -p "{{ agent_model_dir }}"
+  for entry in \
+    "model.safetensors f95ffde02ad06f63ae38eb9d400038cd5ccaf8411ec3cb650c6025113f96cbb8" \
+    "tokenizer.json e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50"
+  do
+    read -r name checksum <<< "$entry"
+    path="{{ agent_model_dir }}/$name"
+    if [ -f "$path" ] && echo "$checksum  $path" | shasum -a 256 -c --status; then
+      continue
+    fi
+    echo "downloading $name"
+    curl --fail --location --silent --show-error --output "$path.part" "{{ agent_model_url }}/$name"
+    if ! echo "$checksum  $path.part" | shasum -a 256 -c --status; then
+      rm -f "$path.part"
+      echo "checksum mismatch for $name from {{ agent_model_url }}" >&2
+      exit 1
+    fi
+    mv "$path.part" "$path"
+  done
+
 # Download the Oído models and test clips that the demo and its bench example use.
 [group('build')]
 download_oido_assets:
@@ -63,7 +94,7 @@ build_s3 args="":
 
 # Build every target for this computer.
 [group('build')]
-build_host args="":
+build_host args="": download_agent_model
   {{ host_cargo }} build --locked {{ host_packages }} --all-targets --target host-tuple {{ args }}
 
 # Build for the ESP32-S3 and for this computer in debug mode.

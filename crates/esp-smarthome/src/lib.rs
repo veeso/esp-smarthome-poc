@@ -7,13 +7,15 @@
 //! Three services hold one conversation per wake phrase, and talk only through
 //! the messages of [`protocol`]. `VoiceInput` listens and keeps the state of
 //! [`voice_input`], `CommandProcessor` acts on commands and `SpeechOutput`
-//! speaks the replies with [`speech_output`]. The messages flow
+//! speaks the replies with [`speech_output`]. `CommandProcessor` understands lamp
+//! commands through [`command_processor`]. The messages flow
 //! `VoiceInput → CommandProcessor → SpeechOutput → VoiceInput`.
 
 #![no_std]
 
 extern crate alloc;
 
+pub mod command_processor;
 pub mod protocol;
 pub mod services;
 pub mod speech_output;
