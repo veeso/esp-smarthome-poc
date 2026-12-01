@@ -17,7 +17,7 @@ clippy_s3 args="":
 
 # Run Clippy for every target on this computer.
 [group('code-check')]
-clippy_host args="":
+clippy_host args="": download_agent_model
   {{ host_cargo }} clippy --locked {{ host_packages }} --all-targets --all-features --target host-tuple {{ args }}
 
 # Run Clippy for the ESP32-S3 and for this computer.

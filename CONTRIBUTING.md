@@ -34,6 +34,9 @@ just fmt
 just check
 ```
 
+The host recipes download the potion-base-2M embedding model that the command
+processor tests embed, so it needs no extra command.
+
 For a hardware change, include the board variant, wiring and steps used to
 test it. Use the [wiring diagram](docs/wiring.md) as the reference pin map.
 Use `just run <board>` with the board connected to flash the release firmware

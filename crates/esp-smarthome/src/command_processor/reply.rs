@@ -1,0 +1,124 @@
+//! The fixed reply templates, filled from the outcome of a turn.
+
+use alloc::format;
+use alloc::string::String;
+
+use esp_agent::{TargetCatalog, TargetId, TurnOutcome};
+
+use super::handler::{Failure, Switched};
+use crate::protocol::{Next, SpokenReply};
+
+/// What a lamp is called when the catalog does not name its id.
+const UNNAMED_LAMP: &str = "lamp";
+
+/// Words `outcome` as the one reply to its transcript.
+///
+/// `missing` is the target name that the turn did not find in `catalog`.
+pub(super) fn reply(
+    outcome: &TurnOutcome<Switched, Failure>,
+    missing: Option<&str>,
+    catalog: &TargetCatalog,
+) -> SpokenReply {
+    let (text, next) = match outcome {
+        TurnOutcome::Executed(done) => (executed(done, catalog), Next::EndConversation),
+        TurnOutcome::Failed(failure) => (
+            format!(
+                "Could not turn {state} the {name}",
+                state = failure.action.state(),
+                name = lamp_name(failure.lamp, catalog)
+            ),
+            Next::EndConversation,
+        ),
+        TurnOutcome::Clarify(choices) => (question(choices, catalog), Next::AwaitAnswer),
+        TurnOutcome::NeedTarget => (need_target(missing), Next::AwaitAnswer),
+        TurnOutcome::Unrecognized => ("Unknown command".into(), Next::EndConversation),
+        TurnOutcome::Cancelled => ("Cancelled".into(), Next::EndConversation),
+    };
+    SpokenReply { text, next }
+}
+
+fn lamp_name(lamp: TargetId, catalog: &TargetCatalog) -> &'static str {
+    catalog.name(lamp).unwrap_or(UNNAMED_LAMP)
+}
+
+/// Says which lamps switched, as one sentence with a capital first letter.
+fn executed(done: &Switched, catalog: &TargetCatalog) -> String {
+    let mut text = String::new();
+    if let Some((&first, rest)) = done.lamps.split_first() {
+        let mut letters = lamp_name(first, catalog).chars();
+        if let Some(initial) = letters.next() {
+            text.extend(initial.to_uppercase());
+            text.push_str(letters.as_str());
+        }
+        for &lamp in rest {
+            text.push_str(" and ");
+            text.push_str(lamp_name(lamp, catalog));
+        }
+    }
+    text.push_str(" turned ");
+    text.push_str(done.action.state());
+    text
+}
+
+/// Asks which of `choices` the user means.
+fn question(choices: &[TargetId], catalog: &TargetCatalog) -> String {
+    let mut text = String::from("Which lamp, ");
+    for (index, &lamp) in choices.iter().enumerate() {
+        if index != 0 {
+            text.push_str(if index + 1 == choices.len() {
+                " or "
+            } else {
+                ", "
+            });
+        }
+        text.push_str("the ");
+        text.push_str(lamp_name(lamp, catalog));
+    }
+    text.push('?');
+    text
+}
+
+/// Asks for a complete command, naming the lamp that was not found, if any.
+fn need_target(missing: Option<&str>) -> String {
+    const REQUEST: &str = "Please say the command again and name the lamp";
+    match missing {
+        Some(name) => format!("Unknown lamp {name}. {REQUEST}"),
+        None => REQUEST.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use esp_agent::{TargetCatalog, TurnOutcome, targets};
+
+    use super::reply;
+    use crate::command_processor::Action;
+    use crate::command_processor::handler::Switched;
+    use crate::protocol::Next;
+
+    static THREE_LAMPS: TargetCatalog = targets! {
+        device Red = 1, "red lamp" {}
+        device Blue = 2, "blue lamp" {}
+        device Desk = 3, "desk lamp" {}
+    };
+
+    #[test]
+    fn should_list_every_lamp_in_order() {
+        let question = reply(&TurnOutcome::Clarify(vec![1, 2, 3]), None, &THREE_LAMPS);
+        assert_eq!(
+            question.text,
+            "Which lamp, the red lamp, the blue lamp or the desk lamp?"
+        );
+        assert_eq!(question.next, Next::AwaitAnswer);
+
+        let switched = Switched {
+            action: Action::TurnOff,
+            lamps: vec![1, 2],
+        };
+        let done = reply(&TurnOutcome::Executed(switched), None, &THREE_LAMPS);
+        assert_eq!(done.text, "Red lamp and blue lamp turned off");
+        assert_eq!(done.next, Next::EndConversation);
+    }
+}

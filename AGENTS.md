@@ -47,6 +47,9 @@ synchronized:
 - `crates/esp-smarthome/src/voice_input.rs` holds the conversation state of
   `VoiceInput`. Its submodules hold the wake phrase, the high-pass filter, and
   the wake detector and command capture state machines.
+- `crates/esp-smarthome/src/command_processor.rs` runs one esp-agent turn per
+  transcript and words the reply. Its submodules hold the command vocabulary,
+  the turn handler, and the reply templates.
 - `crates/esp-smarthome-poc/src/main.rs` is the firmware entry point.
   `voice_input.rs` connects the indicator and listener under `voice_input/`
   to the library's capture and playback sequencing.
@@ -71,6 +74,9 @@ synchronized:
 - The Oído models and test clips are downloaded into the ignored `models/oido/`
   directory. Every chip build of the controller firmware and the microphone demo
   needs the models, and the demo's bench example also needs the clips.
+- The potion-base-2M embedding model is downloaded into the ignored
+  `models/potion-base-2M/` directory. The host build, test, coverage and Clippy
+  recipes download it first.
 - `.cargo/config.toml` sets the default target, runner, and build flags.
   `.cargo/esp-config.toml` holds user and runtime settings such as `ESP_LOG`.
 - Put logic that does not touch hardware in the library, so it can be tested.
@@ -115,6 +121,7 @@ Run `just` to list every command. The primary recipes are:
 
 ```sh
 just download_oido_assets
+just download_agent_model
 just build
 just build_s3
 just build_host
@@ -154,7 +161,8 @@ The local recipes expect:
 - The standard Rust toolchain 1.97 with `clippy` and `llvm-tools-preview`.
 - espflash.
 - just.
-- curl and shasum for `just download_oido_assets`.
+- curl and shasum for `just download_oido_assets` and
+  `just download_agent_model`.
 - A C compiler for the computer, which builds PicoTTS for the computer targets.
 - cargo-nextest for running tests.
 - dprint 0.56.1 and nightly rustfmt.
