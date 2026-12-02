@@ -26,13 +26,15 @@ pub enum State {
     AwaitAnswer,
     /// Waiting for the reply to be played.
     AwaitReply,
+    /// Waiting for a timer announcement to be played.
+    Announcing,
 }
 
 impl State {
     /// Whether the green indicator is on in this state.
     #[must_use]
     pub const fn indicator_on(self) -> bool {
-        !matches!(self, Self::AwaitWake)
+        !matches!(self, Self::AwaitWake | Self::Announcing)
     }
 
     /// Returns what the microphone listens for in this state.
@@ -41,7 +43,7 @@ impl State {
         match self {
             Self::AwaitWake => Listen::WakePhrase,
             Self::AwaitCommand | Self::AwaitAnswer => Listen::Command,
-            Self::AwaitReply => Listen::Nothing,
+            Self::AwaitReply | Self::Announcing => Listen::Nothing,
         }
     }
 }
@@ -68,6 +70,8 @@ pub enum Event<'t> {
     CommandMissed,
     /// `SpeechOutput` is done with the reply.
     PlaybackFinished(PlaybackFinished),
+    /// A timer announcement was taken and forwarded to `SpeechOutput`.
+    Announcement,
 }
 
 /// Decides what `VoiceInput` listens for and what it sends.
@@ -117,7 +121,8 @@ impl VoiceInput {
     /// Any event not listed here changes nothing. A command is usable when it
     /// holds at least one alphanumeric character, and it is sent trimmed.
     ///
-    /// - `AwaitWake`: `WakeAccepted` enters `AwaitCommand`.
+    /// - `AwaitWake`: `WakeAccepted` enters `AwaitCommand`. `Announcement`
+    ///   enters `Announcing`.
     /// - `AwaitCommand`: a usable `Command` sends it and enters `AwaitReply`;
     ///   an unusable one, or `CommandMissed`, enters `AwaitWake`.
     /// - `AwaitAnswer`: a usable `Command` sends it and enters `AwaitReply`;
@@ -127,9 +132,12 @@ impl VoiceInput {
     ///   `AwaitWake`. With `AwaitAnswer`, a played question enters
     ///   `AwaitAnswer`, and a failed one sends [`Request::Cancel`] and enters
     ///   `AwaitWake`.
+    /// - `Announcing`: `PlaybackFinished` enters `AwaitWake`, whether or not it
+    ///   played and whatever it says comes next.
     pub fn on_event(&mut self, event: Event<'_>) -> Option<Request> {
         let (next, request) = match (self.state, event) {
             (State::AwaitWake, Event::WakeAccepted) => (State::AwaitCommand, None),
+            (State::AwaitWake, Event::Announcement) => (State::Announcing, None),
             (State::AwaitCommand | State::AwaitAnswer, Event::Command(text))
                 if text.chars().any(char::is_alphanumeric) =>
             {
@@ -139,6 +147,7 @@ impl VoiceInput {
                 )
             }
             (State::AwaitCommand, Event::Command(_) | Event::CommandMissed)
+            | (State::Announcing, Event::PlaybackFinished(_))
             | (
                 State::AwaitReply,
                 Event::PlaybackFinished(PlaybackFinished {
@@ -175,11 +184,12 @@ mod tests {
     use super::*;
     use crate::protocol::PlaybackError;
 
-    const ALL: [State; 4] = [
+    const ALL: [State; 5] = [
         State::AwaitWake,
         State::AwaitCommand,
         State::AwaitAnswer,
         State::AwaitReply,
+        State::Announcing,
     ];
 
     fn finished(result: Result<(), PlaybackError>, next: Next) -> Event<'static> {
@@ -191,6 +201,7 @@ mod tests {
         let path: &[Event<'_>] = match state {
             State::AwaitWake => &[],
             State::AwaitCommand => &[Event::WakeAccepted],
+            State::Announcing => &[Event::Announcement],
             State::AwaitReply => &[Event::WakeAccepted, Event::Command("turn on the lamp")],
             State::AwaitAnswer => &[
                 Event::WakeAccepted,
@@ -212,8 +223,8 @@ mod tests {
     }
 
     #[test]
-    fn should_light_the_indicator_in_every_state_but_await_wake() {
-        for (state, on) in ALL.into_iter().zip([false, true, true, true]) {
+    fn should_light_the_indicator_only_during_a_conversation() {
+        for (state, on) in ALL.into_iter().zip([false, true, true, true, false]) {
             assert_eq!(state.indicator_on(), on, "{state:?}");
         }
     }
@@ -224,6 +235,7 @@ mod tests {
             Listen::WakePhrase,
             Listen::Command,
             Listen::Command,
+            Listen::Nothing,
             Listen::Nothing,
         ];
         for (state, listen) in ALL.into_iter().zip(expected) {
@@ -327,11 +339,40 @@ mod tests {
             (State::AwaitReply, Event::WakeAccepted),
             (State::AwaitReply, Event::Command("turn on the lamp")),
             (State::AwaitReply, Event::CommandMissed),
+            (State::AwaitCommand, Event::Announcement),
+            (State::AwaitAnswer, Event::Announcement),
+            (State::AwaitReply, Event::Announcement),
+            (State::Announcing, Event::WakeAccepted),
+            (State::Announcing, Event::Command("turn on the lamp")),
+            (State::Announcing, Event::CommandMissed),
+            (State::Announcing, Event::Announcement),
         ];
         for (state, event) in cases {
             let mut input = input_in(state);
             assert_eq!(input.on_event(event), None, "{state:?} {event:?}");
             assert_eq!(input.state(), state, "{event:?}");
+        }
+    }
+
+    #[test]
+    fn should_await_playback_of_an_announcement_taken_while_idle() {
+        let mut input = input_in(State::AwaitWake);
+        assert_eq!(input.on_event(Event::Announcement), None);
+        assert_eq!(input.state(), State::Announcing);
+    }
+
+    #[test]
+    fn should_listen_for_the_wake_phrase_after_any_announcement_playback() {
+        for result in [
+            Ok(()),
+            Err(PlaybackError::Synthesis),
+            Err(PlaybackError::Speaker),
+        ] {
+            for next in [Next::EndConversation, Next::AwaitAnswer] {
+                let mut input = input_in(State::Announcing);
+                assert_eq!(input.on_event(finished(result, next)), None, "{result:?}");
+                assert_eq!(input.state(), State::AwaitWake, "{result:?} {next:?}");
+            }
         }
     }
 }

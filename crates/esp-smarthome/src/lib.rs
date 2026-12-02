@@ -8,9 +8,16 @@
 //! the messages of [`protocol`]. `VoiceInput` listens and keeps the state of
 //! [`voice_input`], `CommandProcessor` acts on commands and `SpeechOutput`
 //! speaks the replies with [`speech_output`]. `CommandProcessor` understands lamp
-//! commands through [`command_processor`], and [`lamps`] holds the catalog of the
-//! red and blue lamps and the switch that drives them. The messages flow
-//! `VoiceInput → CommandProcessor → SpeechOutput → VoiceInput`.
+//! and timer commands through [`command_processor`], and [`lamps`] holds the
+//! catalog of the red and blue lamps and the switch that drives them. The
+//! messages flow `VoiceInput → CommandProcessor → SpeechOutput → VoiceInput`.
+//!
+//! A fourth service, the timer service, runs beside them. [`timers`] holds the
+//! spoken durations, the timer commands and the service that starts a task per timer at
+//! the request of `CommandProcessor`. It announces each timer that runs out,
+//! and `VoiceInput` forwards the announcement to `SpeechOutput` while it waits
+//! for the wake phrase, so announcements flow
+//! `TimerService → VoiceInput → SpeechOutput → VoiceInput`.
 
 #![no_std]
 
@@ -25,6 +32,7 @@ pub mod protocol;
 pub mod services;
 pub mod speech_output;
 pub mod stand_in;
+pub mod timers;
 pub mod voice_input;
 
 /// Returns the greeting the firmware logs at startup.

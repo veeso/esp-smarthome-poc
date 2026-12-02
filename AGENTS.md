@@ -51,9 +51,12 @@ synchronized:
   controller maps flash partitions into the data bus.
 - `crates/esp-smarthome/src/lamps.rs` holds the catalog of the red and blue
   lamps and the switch that drives them.
-- `crates/esp-smarthome/src/command_processor.rs` runs one esp-agent turn per
-  transcript and words the reply. Its submodules hold the command vocabulary,
-  the turn handler, and the reply templates.
+- `crates/esp-smarthome/src/command_processor.rs` handles timer commands, and
+  runs one esp-agent turn per other transcript and words the reply. Its
+  submodules hold the command vocabulary, the turn handler, and the reply
+  templates.
+- `crates/esp-smarthome/src/timers.rs` defines timer controls. Its submodules
+  parse spoken durations and commands and run the timer service.
 - `crates/esp-smarthome-poc/src/main.rs` is the firmware entry point.
   `voice_input.rs` connects the indicator and listener under `voice_input/`
   to the library's capture and playback sequencing. `partition.rs` reads the
@@ -62,7 +65,8 @@ synchronized:
   `speech_models.rs` maps the Oído models from the `oido_am`
   and `oido_lm` partitions with the one `unsafe` function in
   `speech_models/flash_map.rs`. `command_processor/red_lamp.rs` drives the red
-  LED as the red lamp.
+  LED as the red lamp. `timer_service.rs` runs the timer service task, which
+  announces elapsed timers through `VoiceInput`.
 - `crates/esp-smarthome-speech` holds the ESP32-S3 speech runtime shared by
   the controller and microphone demo. Its modules configure the heaps, start
   the second core, load Oído from model slices that the caller provides, and

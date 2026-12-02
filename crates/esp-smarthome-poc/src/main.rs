@@ -1,10 +1,11 @@
 //! ESP32-S3 firmware of the smart home proof of concept.
 //!
-//! Three Embassy tasks run the controller services, and talk only through
-//! channels of capacity one. `VoiceInput` uses the microphone, Oído and the
-//! green LED, `SpeechOutput` speaks with PicoTTS through the amplifier, and
-//! `CommandProcessor` interprets lamp commands with esp-agent and the potion-base-2M
-//! model, and switches the red lamp on the red LED. After initializing PSRAM,
+//! `VoiceInput` uses the microphone, Oído and the green LED. `SpeechOutput`
+//! speaks with PicoTTS through the amplifier. `CommandProcessor` sends timer
+//! commands to the timer service and routes other transcripts to esp-agent with
+//! potion-base-2M to control the lamps. The timer service starts one task per
+//! timer and sends each expiration to `VoiceInput`, which requests playback
+//! while it waits for the wake phrase. After initializing PSRAM,
 //! boot loads the command model from `model` and maps the `oido_am` and
 //! `oido_lm` partitions for `VoiceInput`.
 //!
@@ -31,6 +32,7 @@ mod command_processor;
 mod partition;
 mod speech_models;
 mod speech_output;
+mod timer_service;
 mod voice_input;
 
 use embassy_executor::Spawner;
@@ -92,6 +94,7 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(voice_input::run(service).expect("the task should be spawned once"));
     spawner.spawn(command_processor::run(model, red).expect("the task should be spawned once"));
     spawner.spawn(speech_output::run(speech).expect("the task should be spawned once"));
+    spawner.spawn(timer_service::run(spawner).expect("the task should be spawned once"));
     core::future::pending().await
 }
 

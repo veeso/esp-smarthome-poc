@@ -7,6 +7,7 @@ use esp_agent::{TargetCatalog, TargetId, TurnOutcome};
 
 use super::handler::{Failure, Switched};
 use crate::protocol::{Next, SpokenReply};
+use crate::timers::{TimerCommand, TimerError};
 
 /// What a lamp is called when the catalog does not name its id.
 const UNNAMED_LAMP: &str = "lamp";
@@ -35,6 +36,36 @@ pub(super) fn reply(
         TurnOutcome::Cancelled => ("Cancelled".into(), Next::EndConversation),
     };
     SpokenReply { text, next }
+}
+
+/// Words the `result` of a timer `command`, which always ends the conversation.
+pub(super) fn timer(command: TimerCommand, result: Result<(), TimerError>) -> SpokenReply {
+    let text = match (command, result) {
+        (TimerCommand::Start(duration), Ok(())) => {
+            timer_confirmation(duration.spoken(), " timer started")
+        }
+        (TimerCommand::Cancel(duration), Ok(())) => {
+            timer_confirmation(duration.spoken(), " timer cancelled")
+        }
+        (_, Err(TimerError::Full)) => "Cannot start another timer yet".into(),
+        (
+            TimerCommand::Start(duration) | TimerCommand::Cancel(duration),
+            Err(TimerError::NotFound),
+        ) => {
+            format!("No {timer} timer is running", timer = duration.spoken())
+        }
+    };
+    SpokenReply {
+        text,
+        next: Next::EndConversation,
+    }
+}
+
+/// Appends the confirmation to the nonempty ASCII duration from `spoken()`.
+fn timer_confirmation(mut duration: String, suffix: &str) -> String {
+    duration[..1].make_ascii_uppercase();
+    duration.push_str(suffix);
+    duration
 }
 
 fn lamp_name(lamp: TargetId, catalog: &TargetCatalog) -> &'static str {

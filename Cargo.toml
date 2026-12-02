@@ -14,6 +14,7 @@ rust-version = "1.97"
 [workspace.dependencies]
 cc = "1"
 embassy-executor = "0.10"
+embassy-futures = "0.1"
 embassy-sync = "0.8"
 embassy-time = "0.5"
 esp-agent = "0.4"

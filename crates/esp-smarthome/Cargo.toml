@@ -19,6 +19,7 @@ rust-version.workspace = true
 description = "Hardware-independent logic of the ESP32 smart home proof of concept"
 
 [dependencies]
+embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
 esp-agent = { workspace = true }
 

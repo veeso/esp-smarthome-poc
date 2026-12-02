@@ -1,18 +1,18 @@
 //! The `CommandProcessor` task.
 //!
-//! It interprets each command with esp-agent and the potion-base-2M model that
-//! the firmware loads from its flash partition, and switches the red lamp on the
-//! red LED.
+//! It sends timer requests to the timer service and speaks its acknowledged outcome.
+//! Other transcripts go to esp-agent with the potion-base-2M model for lamp control.
 
 use esp_agent::{Embedder, Knowledge, Model};
 use esp_smarthome::command_processor::{Action, CommandProcessor};
 use esp_smarthome::lamps::{LAMPS, Lamps};
 use esp_smarthome::services::process_request;
+use esp_smarthome::timers::TimerClient;
 use esp_smarthome_hw::esp32s3::Led;
 use log::info;
 
 use self::red_lamp::RedLamp;
-use crate::channels::{REPLIES, REQUESTS};
+use crate::channels::{REPLIES, REQUESTS, TIMER_COMMANDS, TIMER_OUTCOMES};
 
 mod red_lamp;
 
@@ -20,13 +20,18 @@ mod red_lamp;
 #[embassy_executor::task]
 pub async fn run(model: Model, red: Led) {
     let knowledge = Knowledge::<Action>::new(Embedder::new(model));
-    let mut processor =
-        CommandProcessor::new(model, &knowledge, &LAMPS, Lamps::new(RedLamp::new(red)))
-            .expect("the store uses the same model");
+    let mut processor = CommandProcessor::new(
+        model,
+        &knowledge,
+        &LAMPS,
+        Lamps::new(RedLamp::new(red)),
+        TimerClient::new(&TIMER_COMMANDS, &TIMER_OUTCOMES),
+    )
+    .expect("the store uses the same model");
     loop {
-        process_request(&REQUESTS, &REPLIES, |request| {
+        process_request(&REQUESTS, &REPLIES, async |request| {
             info!("request: {request:?}");
-            processor.handle(request)
+            processor.handle(request).await
         })
         .await;
     }

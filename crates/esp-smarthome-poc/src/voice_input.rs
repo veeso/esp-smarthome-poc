@@ -1,8 +1,14 @@
 //! The `VoiceInput` service.
 //!
 //! It listens for “smart home”, records one command, sends its transcript and
-//! waits for playback. Its listener connects the microphone to the shared
-//! speech runtime.
+//! waits for playback. While it waits for the wake phrase, it also takes timer
+//! announcements from the timer service and has them spoken. Its listener
+//! connects the microphone to the shared speech runtime.
+
+#![expect(
+    clippy::large_stack_frames,
+    reason = "the task of `run` races the announcements against the wake phrase, which makes its poll frame 1115 bytes, and the macro hides it from a lint level on the function"
+)]
 
 mod indicator;
 mod listener;
@@ -12,7 +18,7 @@ use alloc::boxed::Box;
 use embassy_time::Instant;
 use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR1};
 use esp_smarthome::voice_input::VoiceInput;
-use esp_smarthome::voice_input::listener::listen_step;
+use esp_smarthome::voice_input::listener::{Announcements, listen_step};
 use esp_smarthome_hw::esp32s3::{Led, Mic};
 use esp_smarthome_speech::microphone::Microphone;
 use esp_smarthome_speech::second_core::SecondCore;
@@ -20,7 +26,7 @@ use esp_smarthome_speech::speech_to_text::SpeechToText;
 
 use self::indicator::Indicator;
 use self::listener::Listener;
-use crate::channels::{FINISHED, REQUESTS};
+use crate::channels::{ANNOUNCEMENTS, FINISHED, REPLIES, REQUESTS};
 use crate::speech_models::SpeechModels;
 
 /// The hardware that [`run`] drives.
@@ -69,6 +75,9 @@ impl Service {
 }
 
 /// Listens for the wake phrase and the commands, and sends them as requests.
+///
+/// It also forwards timer announcements to the speaker while it waits for the
+/// wake phrase.
 #[embassy_executor::task]
 pub async fn run(service: &'static mut Service) {
     let Service {
@@ -76,11 +85,16 @@ pub async fn run(service: &'static mut Service) {
         indicator,
     } = service;
     let mut input = VoiceInput::new();
+    let announcements = Announcements {
+        incoming: &ANNOUNCEMENTS,
+        replies: &REPLIES,
+    };
     loop {
         listen_step(
             &mut input,
             &REQUESTS,
             &FINISHED,
+            &announcements,
             listener,
             |on| indicator.set(on),
             || Instant::now().as_millis(),
