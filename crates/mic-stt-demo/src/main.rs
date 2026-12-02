@@ -31,6 +31,8 @@ extern crate alloc;
 
 #[cfg(target_os = "none")]
 mod firmware;
+#[cfg(target_os = "none")]
+mod oido_models;
 #[cfg_attr(
     all(not(target_os = "none"), not(test)),
     expect(

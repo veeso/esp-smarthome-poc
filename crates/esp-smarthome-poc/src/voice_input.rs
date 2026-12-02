@@ -21,6 +21,7 @@ use esp_smarthome_speech::speech_to_text::SpeechToText;
 use self::indicator::Indicator;
 use self::listener::Listener;
 use crate::channels::{FINISHED, REQUESTS};
+use crate::speech_models::SpeechModels;
 
 /// The hardware that [`run`] drives.
 #[derive(Debug)]
@@ -47,10 +48,18 @@ impl Service {
         led: Led,
         cpu_control: CPU_CTRL<'static>,
         int1: FROM_CPU_INTR1<'static>,
+        models: SpeechModels,
     ) -> &'static mut Self {
         let second_core: &'static SecondCore =
             Box::leak(Box::new(SecondCore::start(cpu_control, int1)));
-        let stt = SpeechToText::load(second_core);
+        let stt = SpeechToText::load(second_core, models.acoustic, models.language).unwrap_or_else(
+            |error| {
+                if error.is_fixed_by_flashing() {
+                    panic!("{error}; write the models and the firmware with `just run`")
+                }
+                panic!("speech engine failed to load: {error}")
+            },
+        );
         let microphone = Microphone::new(mic);
         Box::leak(Box::new(Self {
             listener: Listener::new(microphone, stt),

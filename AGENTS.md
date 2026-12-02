@@ -47,6 +47,8 @@ synchronized:
 - `crates/esp-smarthome/src/voice_input.rs` holds the conversation state of
   `VoiceInput`. Its submodules hold the wake phrase, the high-pass filter, and
   the wake detector and command capture state machines.
+- `crates/esp-smarthome/src/flash_map.rs` plans the MMU pages where the
+  controller maps flash partitions into the data bus.
 - `crates/esp-smarthome/src/lamps.rs` holds the catalog of the red and blue
   lamps and the switch that drives them.
 - `crates/esp-smarthome/src/command_processor.rs` runs one esp-agent turn per
@@ -54,16 +56,21 @@ synchronized:
   the turn handler, and the reply templates.
 - `crates/esp-smarthome-poc/src/main.rs` is the firmware entry point.
   `voice_input.rs` connects the indicator and listener under `voice_input/`
-  to the library's capture and playback sequencing. `agent_model.rs` loads
-  the model from its partition, and `command_processor/red_lamp.rs` drives
-  the red LED as the red lamp.
+  to the library's capture and playback sequencing. `partition.rs` reads the
+  partition table once and finds the three model partitions by label.
+  `agent_model.rs` loads the command model from its partition, and
+  `speech_models.rs` maps the Oído models from the `oido_am`
+  and `oido_lm` partitions with the one `unsafe` function in
+  `speech_models/flash_map.rs`. `command_processor/red_lamp.rs` drives the red
+  LED as the red lamp.
 - `crates/esp-smarthome-speech` holds the ESP32-S3 speech runtime shared by
   the controller and microphone demo. Its modules configure the heaps, start
-  the second core, load Oído, and capture filtered microphone audio with the
-  shared segmenter settings.
-  Its build script checks for both models.
+  the second core, load Oído from model slices that the caller provides, and
+  capture filtered microphone audio with the shared segmenter settings. It
+  embeds no model.
 - `crates/mic-stt-demo/src/main.rs` is the microphone demo entry point.
-  `state.rs` uses the library's wake matcher. After its raw microphone
+  `state.rs` uses the library's wake matcher. `oido_models.rs` embeds the Oído
+  models, and its build script checks that they exist. After its raw microphone
   self-test, `firmware.rs` uses the shared speech runtime for capture.
 - `crates/picotts/src/lib.rs` contains the safe PicoTTS API, and `ffi.rs` the C
   declarations. Its `build.rs` compiles the C core of the submodule, with the
@@ -76,8 +83,9 @@ synchronized:
 - `third_party/esp-picotts` is a pinned git submodule. Never edit the files in
   it. Run `git submodule update --init` before building.
 - The Oído models and test clips are downloaded into the ignored `models/oido/`
-  directory. Every chip build of the controller firmware and the microphone demo
-  needs the models, and the demo's bench example also needs the clips.
+  directory. The controller flashes the models to the `oido_am` and `oido_lm`
+  partitions, and the microphone demo and its bench example embed them. The
+  bench example also needs the clips.
 - The potion-base-2M embedding model is downloaded into the ignored
   `models/potion-base-2M/` directory. The host build, test, coverage and Clippy
   recipes download it first. The host tests embed it with `model!`, and the
@@ -97,17 +105,17 @@ synchronized:
   partition table and opens the monitor. The controller supports no other
   board.
 - Every chip build packs potion-base-2M with `esp-agent-pack`. `just run`
-  writes the packed model to the `model` partition before the firmware, and
-  `just flash_agent_model` rewrites only the model.
+  writes the Oído models to the `oido_am` and `oido_lm` partitions and the
+  packed model to the `model` partition before the firmware.
+  `just flash_oido_models` rewrites only the speech models, and
+  `just flash_agent_model` rewrites only the command model.
 - `just run_mic_demo <board>` flashes the microphone demo and opens the
   monitor; `<board>` is `n16r8` or `n32r16v`.
 - `just run_speaker_demo <board>` flashes the speaker demo and opens the
   monitor; `<board>` is `n16r8` or `n32r16v`.
 - Run `git submodule update --init` once before building, because `picotts`
   compiles the submodule.
-- Run `just download_oido_assets` once before building the whole workspace for
-  the chip, including through `just check`. Chip builds also download and
-  pack potion-base-2M.
+- Chip recipes download the Oído assets and potion-base-2M themselves.
 
 ## Rust conventions
 
@@ -137,6 +145,7 @@ just build_s3
 just build_host
 just release
 just run
+just flash_oido_models
 just flash_agent_model
 just run_mic_demo n16r8
 just run_speaker_demo n16r8
@@ -176,7 +185,7 @@ The local recipes expect:
 - curl and shasum for `just download_oido_assets` and
   `just download_agent_model`.
 - A C compiler for the computer, which builds PicoTTS for the computer targets.
-- cargo-nextest for running tests.
+- cargo-nextest for running tests and Python 3 for checking the flash recipe.
 - dprint 0.56.1 and nightly rustfmt.
 - cargo-deny.
 - TruffleHog.

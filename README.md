@@ -119,21 +119,34 @@ Local recipes also use these tools:
 Connect an ESP32-S3 over USB, with the microphone, the amplifier and speaker,
 and the green and red LEDs of the [wiring diagram](docs/wiring.md). The
 controller runs on the ESP32-S3-DevKitC-1-N32R16V only. Fetch the PicoTTS
-submodule, download the speech models once, and install `esp-agent-pack`
-with `cargo install --locked esp-agent-pack --version 0.4.0`. Then flash the
+submodule and install `esp-agent-pack` with
+`cargo install --locked esp-agent-pack --version 0.4.0`. Then flash the
 board and open the serial monitor:
 
 ```sh
 . $HOME/export-esp.sh
 git submodule update --init
-just download_oido_assets
 just run
 ```
 
-The firmware and the potion-base-2M model together do not fit one app
-partition. So `just run` packs the model with `esp-agent-pack`, writes it to
-its own `model` flash partition, and then flashes the firmware with the
-controller partition table. `just flash_agent_model` rewrites only the model.
+The speech models and the potion-base-2M model make up most of the data the
+controller needs, so they live in their own flash partitions and not in the
+firmware image. `just run` downloads the Oído models, writes them to the
+`oido_am` and `oido_lm` partitions, packs the potion-base-2M model with
+`esp-agent-pack`, writes it to the `model` partition, and then flashes the
+firmware with the controller partition table. The firmware maps the Oído
+partitions in place and reads them like memory. `just flash_oido_models`
+rewrites only the speech models, and `just flash_agent_model` rewrites only
+the command model.
+
+| Partition | Offset      | Size   | Contents                    |
+| --------- | ----------- | ------ | --------------------------- |
+| nvs       | `0x9000`    | 24 KiB | Non-volatile storage        |
+| phy_init  | `0xF000`    | 4 KiB  | Radio calibration data      |
+| factory   | `0x10000`   | ~4 MiB | The controller firmware     |
+| oido_am   | `0x400000`  | 6 MiB  | Oído acoustic model         |
+| oido_lm   | `0xA00000`  | 2 MiB  | Oído language model         |
+| model     | `0x1000000` | 8 MiB  | Packed potion-base-2M model |
 
 Then talk to it:
 
@@ -181,12 +194,11 @@ shut down.
 | GPIO6      | INMP441 SD                        |
 | GPIO11     | 330 Ω resistor to green LED anode |
 
-Download the speech models once, then flash the board you have and open the
-serial monitor:
+Flash the board you have and open the serial monitor. The recipe downloads the
+speech models, which the demo embeds in its firmware:
 
 ```sh
 . $HOME/export-esp.sh
-just download_oido_assets
 just run_mic_demo n16r8
 just run_mic_demo n32r16v
 ```
@@ -330,16 +342,10 @@ voice.
 Every build of the whole workspace compiles PicoTTS, so fetch its submodule
 first with `git submodule update --init`.
 
-Chip builds of the controller firmware and the microphone demo embed the speech
-models, so download them once before running a recipe that builds the whole workspace
-for the chip, such as `just build`, `just lint`, `just doc`, or `just check`:
-
-```sh
-just download_oido_assets
-```
-
-Host builds and tests embed the potion-base-2M embedding model, which
-`just download_agent_model` fetches and the host recipes run automatically.
+The chip recipes download the Oído models, because the microphone demo embeds
+them, and pack the potion-base-2M model. Host builds and tests embed the
+potion-base-2M embedding model, which `just download_agent_model` fetches and
+the host recipes run automatically.
 
 Run `just` to list every recipe.
 
@@ -366,8 +372,10 @@ Recipes with the suffix `_s3` run for the chip, and recipes with the suffix
 and builds documentation with warnings denied for both targets, checks the
 dependency policy, and runs the tests.
 
-`just test` runs the tests on your computer with cargo-nextest, followed by
-the documentation tests of the libraries with `esp-smarthome-hw/mock` enabled.
+`just test` uses Python 3 to check the controller flash commands against the
+partition table. It downloads the pinned speech models for the integrity tests,
+runs the host tests with cargo-nextest, and runs the library documentation tests
+with `esp-smarthome-hw/mock` enabled.
 The first argument of `just test` is passed to nextest; the optional second one
 is passed to the documentation test command:
 

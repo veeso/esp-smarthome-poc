@@ -6,6 +6,10 @@
 extern crate alloc;
 
 #[cfg(target_os = "none")]
+#[path = "../src/oido_models.rs"]
+mod oido_models;
+
+#[cfg(target_os = "none")]
 esp_bootloader_esp_idf::esp_app_desc!();
 
 #[cfg(target_os = "none")]
@@ -27,7 +31,12 @@ fn main() -> ! {
     log::info!("PSRAM: {bytes} bytes");
     esp_rtos::start(TimerGroup::new(p.TIMG0).timer0, p.FROM_CPU_INTR0);
     let worker = Box::leak(Box::new(SecondCore::start(p.CPU_CTRL, p.FROM_CPU_INTR1)));
-    let mut engine = SpeechToText::load(worker);
+    let mut engine = SpeechToText::load(
+        worker,
+        &oido_models::ACOUSTIC_MODEL.0,
+        &oido_models::LANGUAGE_MODEL.0,
+    )
+    .unwrap_or_else(|error| panic!("speech engine failed to load: {error}"));
 
     // Golden beam transcripts from the unmodified engine, not the WAV labels.
     for (name, wav, expected) in [

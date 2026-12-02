@@ -12,7 +12,7 @@ fmt_check args="":
 
 # Run Clippy for the ESP32-S3.
 [group('code-check')]
-clippy_s3 args="":
+clippy_s3 args="": download_oido_assets
   cargo clippy --locked --workspace --all-features {{ args }}
 
 # Run Clippy for every target on this computer.
@@ -26,7 +26,7 @@ clippy args="": (clippy_s3 args) (clippy_host args)
 
 # Build the documentation for the ESP32-S3 and deny warnings.
 [group('code-check')]
-doc_s3 args="":
+doc_s3 args="": download_oido_assets
   RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps {{ args }}
 
 # Build the library documentation for this computer and deny warnings.

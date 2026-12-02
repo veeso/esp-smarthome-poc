@@ -929,6 +929,7 @@ dependencies = [
  "esp-smarthome-hw",
  "log",
  "oido-rs",
+ "sha2",
  "static_cell",
 ]
 

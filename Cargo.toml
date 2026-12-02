@@ -30,6 +30,7 @@ esp-storage = "0.10"
 log = "0.4"
 oido-rs = "0.1"
 picotts = { path = "crates/picotts", version = "0.1" }
+sha2 = { version = "0.11", default-features = false }
 static_cell = "2"
 
 [workspace.lints.rust]

@@ -8,16 +8,17 @@ on the selected board for the STT engine, remaining firmware and partitions.
 Wake detection reuses the Oído models, so it adds no model of its own.
 The estimate covers the planned image with agent dispatch and speech playback.
 
-The current controller release, with both Oído models, the PicoTTS voice and
-the esp-agent command processor, occupies **9,185,504 bytes** of the
-16,711,680-byte factory partition of `crates/esp-smarthome-poc/partitions.csv`.
+The current controller release, with the PicoTTS voice and the esp-agent
+command processor, occupies **1,943,568 bytes** of the 4,128,768-byte factory
+partition of `crates/esp-smarthome-poc/partitions.csv`. With both Oído models
+embedded, as before they moved to their own partitions, the image took
+9,185,504 bytes.
 This is the application image without the bootloader or partition table.
 Reproduce the measurement with espflash 4.7.0 and the repository release
 profile (fat LTO, size optimization, Oído at optimization level 3):
 
 ```sh
 . "$HOME/export-esp.sh"
-just download_oido_assets
 just build_s3 '--release --package esp-smarthome-poc'
 image_dir=$(mktemp -d)
 espflash save-image --chip esp32s3 --flash-size 32mb \
@@ -28,12 +29,26 @@ wc -c "$image_dir/controller.bin"
 ```
 
 The potion-base-2M model, 8,015,136 bytes packed with `esp-agent-pack`, is
-not in the image. The image and the model together pass the 16 MB limit of an
-app partition, so the model lives in the 8 MiB `model` data partition at
-16 MiB, which `just run` writes before the firmware. At boot the firmware
-copies the packed model into PSRAM before anything else allocates there, because
-PSRAM takes the address range where esp-agent maps a partition in place. The
-load time and the free heap after the copy are pending a board run.
+not in the image. It lives in the 8 MiB `model` data partition at 16 MiB,
+which `just run` writes before the firmware. At boot the firmware copies the
+packed model into PSRAM before anything else allocates there. The load time and
+the free heap after the copy are pending a board run.
+
+The Oído models are not in the image either. The 5,931,424-byte acoustic model
+lives in the 6 MiB `oido_am` partition at `0x400000`, and the 1,288,852-byte
+language model in the 2 MiB `oido_lm` partition at `0xA00000`. `just run` writes
+both before the firmware, and `just flash_oido_models` rewrites only them. Copying
+the speech models into PSRAM would use another 6.89 MiB. With the command model,
+the three copies would occupy 14.53 MiB of the 16 MiB PSRAM. The controller
+maps both speech partitions into the data bus after `heap::init`, so their
+MMU pages follow the PSRAM mapping. It verifies both SHA-256 digests at boot,
+and the parsers read the weights in place
+through the data cache. The mapped addresses are aligned to 64 KiB, which
+satisfies the 16-byte alignment of the models. The firmware image, 16 MiB of
+PSRAM and the two partitions fit in the free MMU pages; if they ever do not,
+the firmware panics with the needed and the free page counts. A partition that
+is missing, erased or not a valid model stops the firmware with a message that
+names `just run`.
 
 The command buffer reserves 966,400 bytes in PSRAM for 30 seconds of mono
 16 kHz PCM16 and 3,200 pre-roll samples. Peak internal RAM, peak PSRAM and
@@ -119,9 +134,11 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
    above the 16 MiB boundary in octal flash. The controller reads its `model`
    partition at 16 MiB with esp-storage, and a board run has not yet confirmed
    that this works. If the partition table or model partition cannot be read,
-   check the flash size reported in the boot log. If the `model` partition is
-   missing or its image is invalid, use `just run` to flash the model and
-   firmware. The Oído firmware and PicoTTS
+   check the flash size reported in the boot log. If the `model`, `oido_am` or
+   `oido_lm` partition is missing or holds an invalid model, use `just run` to
+   flash the models and firmware. Also compare the transcription time and the
+   real-time factor in the log with the 9,185,504-byte image that embedded the
+   Oído models. The Oído firmware and PicoTTS
    port use ESP-IDF services. Prototype the C bindings, allocation, task and
    flash-mapping support required by bare-metal Rust. [Flash addressing][flash] ·
    [Oído firmware][oido] · [PicoTTS port][pico]

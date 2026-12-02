@@ -1,4 +1,4 @@
-//! Speech-to-text with the embedded Oído models.
+//! Speech-to-text with Oído models that the caller provides.
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -9,16 +9,7 @@ use log::{info, warn};
 use oido::{BeamConfig, Decoding, LanguageModel, Model, Parallel, Transcriber};
 
 use crate::heap::InternalReserve;
-
-static MODEL: &oido::Aligned<[u8]> = oido::include_aligned_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../models/oido/oido_v2b.tnm"
-));
-
-static LANGUAGE_MODEL: &oido::Aligned<[u8]> = oido::include_aligned_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../models/oido/oido_v2.tlm"
-));
+pub use crate::models::LoadError;
 
 /// The speech engine, which transcribes one utterance at a time.
 pub struct SpeechToText {
@@ -34,32 +25,39 @@ impl fmt::Debug for SpeechToText {
 impl SpeechToText {
     /// Parses the models and sets up the beam search on `parallel`.
     ///
-    /// Must be called once, because the models live as long as the program.
+    /// `acoustic` and `language` are the bytes of the Oído acoustic and
+    /// language models, aligned to 16 bytes. Call this once, because the
+    /// parsed models live as long as the program.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics when a model is invalid or the decoder does not fit in the heap.
+    /// Returns a [`LoadError`] when a model is invalid or the decoder does not
+    /// fit in the heap.
     #[expect(
         clippy::large_stack_frames,
         reason = "one-time model setup uses the main core's boot stack"
     )]
-    pub fn load(parallel: &'static dyn Parallel) -> Self {
+    pub fn load(
+        parallel: &'static dyn Parallel,
+        acoustic: &'static [u8],
+        language: &'static [u8],
+    ) -> Result<Self, LoadError> {
         let _reserve = InternalReserve::take();
         let model: &'static Model<'static> = Box::leak(Box::new(
-            Model::parse(&MODEL.0).unwrap_or_else(|error| failed(&error)),
+            Model::parse(acoustic).map_err(LoadError::AcousticModel)?,
         ));
         let language_model: &'static LanguageModel<'static> = Box::leak(Box::new(
-            LanguageModel::parse(&LANGUAGE_MODEL.0).unwrap_or_else(|error| failed(&error)),
+            LanguageModel::parse(language).map_err(LoadError::LanguageModel)?,
         ));
         let decoding = Decoding::Beam {
             language_model: Some(language_model),
             config: BeamConfig::default(),
         };
         let transcriber = Transcriber::new(model, decoding)
-            .unwrap_or_else(|error| failed(&error))
+            .map_err(LoadError::Decoder)?
             .with_parallel(parallel);
         info!("speech engine ready");
-        Self { transcriber }
+        Ok(Self { transcriber })
     }
 
     /// Transcribes 16 kHz audio and logs how long it took.
@@ -88,8 +86,4 @@ impl SpeechToText {
             }
         }
     }
-}
-
-fn failed(error: &dyn fmt::Display) -> ! {
-    panic!("speech engine failed to load: {error}")
 }
