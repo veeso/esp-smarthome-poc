@@ -617,9 +617,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "esp-agent"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df2c2f70f1de32783d4e0139ecc154b0812b8344f71bf6b43560c991140edfd8"
+checksum = "e56848f22a2ce5d112bda9ffd0f713a775a407cfb48ae99dd5115073a8681106"
 dependencies = [
  "esp-agent-macros",
  "esp-agent-patterns",
@@ -630,24 +630,33 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-macros"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2de8569dc5689fed86fff0ff84de805e70234df1936970c18c0bd2282d9b3352"
+checksum = "df79f035b303947d0ce0fd19737e8cbf74ed27b5a70839776b2b4a79fb25fa2e"
 dependencies = [
+ "esp-agent-pack",
  "esp-agent-patterns",
  "proc-macro-crate",
  "proc-macro2",
  "quote",
- "serde",
- "serde_json",
  "syn 3.0.10",
 ]
 
 [[package]]
-name = "esp-agent-patterns"
-version = "0.3.0"
+name = "esp-agent-pack"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "096a59a9182474075e625e3108505f3adf974a4ee51ed2ff99fc09509383183c"
+checksum = "3997582adada6331904711d67dd1089d222016f1d68945a34b5f1c9951457dc2"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "esp-agent-patterns"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ddb6cd3547be7be5110eca468d1ecda45f31c17b8c1f5cb9edc27bae915dce1"
 
 [[package]]
 name = "esp-alloc"
@@ -893,6 +902,8 @@ dependencies = [
  "embassy-executor",
  "embassy-sync 0.8.0",
  "embassy-time",
+ "esp-agent",
+ "esp-alloc",
  "esp-backtrace",
  "esp-bootloader-esp-idf",
  "esp-hal",
@@ -901,6 +912,7 @@ dependencies = [
  "esp-smarthome",
  "esp-smarthome-hw",
  "esp-smarthome-speech",
+ "esp-storage",
  "log",
  "picotts",
 ]

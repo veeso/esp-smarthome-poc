@@ -1,0 +1,148 @@
+//! The lamps the controller knows, and the switch that drives them.
+//!
+//! The controller has two lamps with stable identities: the red lamp, which is
+//! the red LED of the board, and the blue lamp, which has no hardware yet.
+//! [`LAMPS`] names them for the command processor, and [`Lamps`] switches them.
+
+use esp_agent::{TargetCatalog, TargetId, targets};
+
+use crate::command_processor::{Action, LampSwitch, SwitchError};
+
+/// The identity of the red lamp in [`LAMPS`].
+pub const RED_LAMP: TargetId = 1;
+
+/// The identity of the blue lamp in [`LAMPS`].
+pub const BLUE_LAMP: TargetId = 2;
+
+/// The lamps commands can name.
+///
+/// The red lamp answers to “red” and “red one”, and the blue lamp to “blue” and
+/// “blue one”. “lamp” alone could mean either, so it asks which one.
+pub static LAMPS: TargetCatalog = targets! {
+    device Red = 1, "red lamp" { replies ["red", "red one"]; }
+    device Blue = 2, "blue lamp" { replies ["blue", "blue one"]; }
+    choose "lamp" from [Red, Blue];
+};
+
+/// A device that turns on and off.
+pub trait Power {
+    /// Turns the device on when `on` is `true`, and off otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SwitchError`] when the device did not switch.
+    fn set_power(&mut self, on: bool) -> Result<(), SwitchError>;
+}
+
+/// Switches the lamps of [`LAMPS`].
+///
+/// The red lamp is driven through `R`. The blue lamp has no hardware, so
+/// switching it changes nothing and always succeeds.
+///
+/// # Examples
+///
+/// ```
+/// use esp_smarthome::command_processor::{Action, LampSwitch, SwitchError};
+/// use esp_smarthome::lamps::{Lamps, Power, RED_LAMP};
+///
+/// #[derive(Debug, Default)]
+/// struct Led {
+///     on: bool,
+/// }
+///
+/// impl Power for Led {
+///     fn set_power(&mut self, on: bool) -> Result<(), SwitchError> {
+///         self.on = on;
+///         Ok(())
+///     }
+/// }
+///
+/// let mut lamps = Lamps::new(Led::default());
+/// lamps.switch(RED_LAMP, Action::TurnOn)?;
+/// # Ok::<(), SwitchError>(())
+/// ```
+#[derive(Debug)]
+pub struct Lamps<R> {
+    red: R,
+}
+
+impl<R> Lamps<R> {
+    /// Creates the switch over the device of the red lamp.
+    ///
+    /// The red lamp is expected to be off, as the firmware's LED is when it
+    /// starts.
+    #[must_use]
+    pub const fn new(red: R) -> Self {
+        Self { red }
+    }
+}
+
+impl<R> LampSwitch for Lamps<R>
+where
+    R: Power,
+{
+    fn switch(&mut self, lamp: TargetId, action: Action) -> Result<(), SwitchError> {
+        match lamp {
+            RED_LAMP => self.red.set_power(action == Action::TurnOn),
+            BLUE_LAMP => Ok(()),
+            _ => Err(SwitchError),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use esp_agent::TargetMatch;
+
+    use super::{BLUE_LAMP, LAMPS, LampSwitch as _, Lamps, Power, RED_LAMP};
+    use crate::command_processor::{Action, SwitchError};
+
+    /// Counts the times the red LED is asked to switch.
+    #[derive(Debug, Default)]
+    struct CountingRed {
+        switches: usize,
+    }
+
+    impl Power for CountingRed {
+        fn set_power(&mut self, _on: bool) -> Result<(), SwitchError> {
+            self.switches += 1;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn should_name_each_lamp_with_a_stable_identity() {
+        assert_eq!(LAMPS.name(RED_LAMP), Some("red lamp"));
+        assert_eq!(LAMPS.name(BLUE_LAMP), Some("blue lamp"));
+        assert_eq!(
+            LAMPS.resolve_targets("red lamp"),
+            TargetMatch::Resolved(vec![RED_LAMP])
+        );
+        assert_eq!(
+            LAMPS.resolve_targets("blue lamp"),
+            TargetMatch::Resolved(vec![BLUE_LAMP])
+        );
+        assert_eq!(
+            LAMPS.resolve_targets("lamp"),
+            TargetMatch::Ambiguous(vec![RED_LAMP, BLUE_LAMP])
+        );
+        for (lamp, reply) in [
+            (RED_LAMP, "red"),
+            (RED_LAMP, "red one"),
+            (BLUE_LAMP, "blue"),
+            (BLUE_LAMP, "blue one"),
+        ] {
+            assert!(LAMPS.matches_target(lamp, reply), "{reply}");
+        }
+        assert!(!LAMPS.matches_target(RED_LAMP, "blue"));
+    }
+
+    #[test]
+    fn should_refuse_an_unknown_lamp_without_switching() {
+        let mut lamps = Lamps::new(CountingRed::default());
+        assert_eq!(lamps.switch(3, Action::TurnOn), Err(SwitchError));
+        assert_eq!(lamps.red.switches, 0);
+    }
+}

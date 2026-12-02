@@ -16,7 +16,7 @@ cc = "1"
 embassy-executor = "0.10"
 embassy-sync = "0.8"
 embassy-time = "0.5"
-esp-agent = "0.3"
+esp-agent = "0.4"
 esp-alloc = "0.11"
 esp-backtrace = "0.20"
 esp-bootloader-esp-idf = "0.6"
@@ -26,6 +26,7 @@ esp-rtos = "0.4"
 esp-smarthome = { path = "crates/esp-smarthome", version = "0.1" }
 esp-smarthome-hw = { path = "crates/esp-smarthome-hw", version = "0.1" }
 esp-smarthome-speech = { path = "crates/esp-smarthome-speech", version = "0.1" }
+esp-storage = "0.10"
 log = "0.4"
 oido-rs = "0.1"
 picotts = { path = "crates/picotts", version = "0.1" }

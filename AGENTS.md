@@ -47,12 +47,16 @@ synchronized:
 - `crates/esp-smarthome/src/voice_input.rs` holds the conversation state of
   `VoiceInput`. Its submodules hold the wake phrase, the high-pass filter, and
   the wake detector and command capture state machines.
+- `crates/esp-smarthome/src/lamps.rs` holds the catalog of the red and blue
+  lamps and the switch that drives them.
 - `crates/esp-smarthome/src/command_processor.rs` runs one esp-agent turn per
   transcript and words the reply. Its submodules hold the command vocabulary,
   the turn handler, and the reply templates.
 - `crates/esp-smarthome-poc/src/main.rs` is the firmware entry point.
   `voice_input.rs` connects the indicator and listener under `voice_input/`
-  to the library's capture and playback sequencing.
+  to the library's capture and playback sequencing. `agent_model.rs` loads
+  the model from its partition, and `command_processor/red_lamp.rs` drives
+  the red LED as the red lamp.
 - `crates/esp-smarthome-speech` holds the ESP32-S3 speech runtime shared by
   the controller and microphone demo. Its modules configure the heaps, start
   the second core, load Oído, and capture filtered microphone audio with the
@@ -76,7 +80,8 @@ synchronized:
   needs the models, and the demo's bench example also needs the clips.
 - The potion-base-2M embedding model is downloaded into the ignored
   `models/potion-base-2M/` directory. The host build, test, coverage and Clippy
-  recipes download it first.
+  recipes download it first. The host tests embed it with `model!`, and the
+  controller loads it from the `model` partition at boot.
 - `.cargo/config.toml` sets the default target, runner, and build flags.
   `.cargo/esp-config.toml` holds user and runtime settings such as `ESP_LOG`.
 - Put logic that does not touch hardware in the library, so it can be tested.
@@ -88,8 +93,12 @@ synchronized:
 - Avoid `std`; use `core` and embedded-friendly crates.
 - `alloc` is enabled. If allocations fail, adjust the heap sizes in the
   shared speech runtime's `heap.rs`.
-- `just run <board>` flashes the board and opens the monitor; `<board>` is
-  `n16r8` or `n32r16v`.
+- `just run` flashes the controller to the N32R16V with the controller
+  partition table and opens the monitor. The controller supports no other
+  board.
+- Every chip build packs potion-base-2M with `esp-agent-pack`. `just run`
+  writes the packed model to the `model` partition before the firmware, and
+  `just flash_agent_model` rewrites only the model.
 - `just run_mic_demo <board>` flashes the microphone demo and opens the
   monitor; `<board>` is `n16r8` or `n32r16v`.
 - `just run_speaker_demo <board>` flashes the speaker demo and opens the
@@ -97,7 +106,8 @@ synchronized:
 - Run `git submodule update --init` once before building, because `picotts`
   compiles the submodule.
 - Run `just download_oido_assets` once before building the whole workspace for
-  the chip, including through `just check`.
+  the chip, including through `just check`. Chip builds also download and
+  pack potion-base-2M.
 
 ## Rust conventions
 
@@ -126,7 +136,8 @@ just build
 just build_s3
 just build_host
 just release
-just run n16r8
+just run
+just flash_agent_model
 just run_mic_demo n16r8
 just run_speaker_demo n16r8
 just monitor
@@ -161,6 +172,7 @@ The local recipes expect:
 - The standard Rust toolchain 1.97 with `clippy` and `llvm-tools-preview`.
 - espflash.
 - just.
+- esp-agent-pack 0.4 for the chip builds and for flashing the controller.
 - curl and shasum for `just download_oido_assets` and
   `just download_agent_model`.
 - A C compiler for the computer, which builds PicoTTS for the computer targets.

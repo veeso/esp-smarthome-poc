@@ -2,6 +2,7 @@
 
 use esp_agent::{Embedder, Knowledge, Model, TargetCatalog, TargetId, model, targets};
 use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
+use esp_smarthome::lamps::{BLUE_LAMP, LAMPS, RED_LAMP};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
 
 static POTION: Model = model!("../../models/potion-base-2M");
@@ -10,16 +11,6 @@ static POTION: Model = model!("../../models/potion-base-2M");
 static ONE_LAMP: TargetCatalog = targets! {
     device Lamp = 1, "lamp" {}
 };
-
-/// Two lamps that “lamp” could mean.
-static TWO_LAMPS: TargetCatalog = targets! {
-    device Red = 1, "red lamp" { replies ["red", "red one"]; }
-    device Blue = 2, "blue lamp" { replies ["blue", "blue one"]; }
-    choose "lamp" from [Red, Blue];
-};
-
-const RED: TargetId = 1;
-const BLUE: TargetId = 2;
 
 /// Records every switch, and fails each one when broken.
 #[derive(Debug, Default)]
@@ -88,8 +79,13 @@ fn should_switch_the_only_lamp_once() {
 #[test]
 fn should_reply_unknown_command_without_switching() {
     let store = knowledge();
-    let mut processor = processor(&store, &TWO_LAMPS, RecordingLamps::default());
-    for text in ["open the door", "what time is it", "turn on"] {
+    let mut processor = processor(&store, &LAMPS, RecordingLamps::default());
+    for text in [
+        "open the door",
+        "what time is it",
+        "turn on",
+        "dim the red lamp",
+    ] {
         assert_eq!(
             say(&mut processor, text),
             closing("Unknown command"),
@@ -102,7 +98,7 @@ fn should_reply_unknown_command_without_switching() {
 #[test]
 fn should_name_an_unknown_lamp() {
     let store = knowledge();
-    let mut processor = processor(&store, &TWO_LAMPS, RecordingLamps::default());
+    let mut processor = processor(&store, &LAMPS, RecordingLamps::default());
     assert_eq!(
         say(&mut processor, "Turn on the kitchen lamp."),
         question("Unknown lamp kitchen lamp. Please say the command again and name the lamp"),
@@ -117,18 +113,18 @@ fn should_reply_failure_when_the_switch_fails() {
         broken: true,
         ..RecordingLamps::default()
     };
-    let mut processor = processor(&store, &TWO_LAMPS, lamps);
+    let mut processor = processor(&store, &LAMPS, lamps);
     assert_eq!(
         say(&mut processor, "turn on the red lamp"),
         closing("Could not turn on the red lamp")
     );
-    assert_eq!(processor.lamps().switched, [(RED, Action::TurnOn)]);
+    assert_eq!(processor.lamps().switched, [(RED_LAMP, Action::TurnOn)]);
 }
 
 #[test]
 fn should_ask_which_lamp_and_switch_the_answer() {
     let store = knowledge();
-    let mut processor = processor(&store, &TWO_LAMPS, RecordingLamps::default());
+    let mut processor = processor(&store, &LAMPS, RecordingLamps::default());
     assert_eq!(
         say(&mut processor, "turn on the lamp"),
         question("Which lamp, the red lamp or the blue lamp?"),
@@ -138,7 +134,7 @@ fn should_ask_which_lamp_and_switch_the_answer() {
         say(&mut processor, "the blue one"),
         closing("Blue lamp turned on")
     );
-    assert_eq!(processor.lamps().switched, [(BLUE, Action::TurnOn)]);
+    assert_eq!(processor.lamps().switched, [(BLUE_LAMP, Action::TurnOn)]);
 }
 
 #[test]
@@ -155,7 +151,7 @@ fn should_cancel_a_question_and_remember_the_last_lamp() {
         (Request::Cancel, None),
     ] {
         let store = knowledge();
-        let mut processor = processor(&store, &TWO_LAMPS, RecordingLamps::default());
+        let mut processor = processor(&store, &LAMPS, RecordingLamps::default());
         assert_eq!(
             say(&mut processor, "turn on the red lamp"),
             closing("Red lamp turned on")
@@ -172,7 +168,7 @@ fn should_cancel_a_question_and_remember_the_last_lamp() {
         );
         assert_eq!(
             processor.lamps().switched,
-            [(RED, Action::TurnOn), (RED, Action::TurnOff)]
+            [(RED_LAMP, Action::TurnOn), (RED_LAMP, Action::TurnOff)]
         );
     }
 }
@@ -180,7 +176,7 @@ fn should_cancel_a_question_and_remember_the_last_lamp() {
 #[test]
 fn should_switch_the_last_lamp_after_a_cancel() {
     let store = knowledge();
-    let mut processor = processor(&store, &TWO_LAMPS, RecordingLamps::default());
+    let mut processor = processor(&store, &LAMPS, RecordingLamps::default());
     assert_eq!(
         say(&mut processor, "turn on the red lamp"),
         closing("Red lamp turned on")
@@ -192,14 +188,14 @@ fn should_switch_the_last_lamp_after_a_cancel() {
     );
     assert_eq!(
         processor.lamps().switched,
-        [(RED, Action::TurnOn), (RED, Action::TurnOff)]
+        [(RED_LAMP, Action::TurnOn), (RED_LAMP, Action::TurnOff)]
     );
 }
 
 #[test]
 fn should_ask_for_a_lamp_when_it_has_no_referent() {
     let store = knowledge();
-    let mut processor = processor(&store, &TWO_LAMPS, RecordingLamps::default());
+    let mut processor = processor(&store, &LAMPS, RecordingLamps::default());
     assert_eq!(
         say(&mut processor, "turn it off"),
         question("Please say the command again and name the lamp"),
@@ -210,7 +206,7 @@ fn should_ask_for_a_lamp_when_it_has_no_referent() {
 #[test]
 fn should_ignore_a_polite_please() {
     let store = knowledge();
-    let mut processor = processor(&store, &TWO_LAMPS, RecordingLamps::default());
+    let mut processor = processor(&store, &LAMPS, RecordingLamps::default());
     for (text, reply) in [
         (
             "Turn on the red lamp, please.",
@@ -236,9 +232,9 @@ fn should_ignore_a_polite_please() {
     assert_eq!(
         processor.lamps().switched,
         [
-            (RED, Action::TurnOn),
-            (RED, Action::TurnOff),
-            (BLUE, Action::TurnOn)
+            (RED_LAMP, Action::TurnOn),
+            (RED_LAMP, Action::TurnOff),
+            (BLUE_LAMP, Action::TurnOn)
         ]
     );
 }

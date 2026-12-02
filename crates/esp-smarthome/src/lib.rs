@@ -8,7 +8,8 @@
 //! the messages of [`protocol`]. `VoiceInput` listens and keeps the state of
 //! [`voice_input`], `CommandProcessor` acts on commands and `SpeechOutput`
 //! speaks the replies with [`speech_output`]. `CommandProcessor` understands lamp
-//! commands through [`command_processor`]. The messages flow
+//! commands through [`command_processor`], and [`lamps`] holds the catalog of the
+//! red and blue lamps and the switch that drives them. The messages flow
 //! `VoiceInput → CommandProcessor → SpeechOutput → VoiceInput`.
 
 #![no_std]
@@ -16,6 +17,8 @@
 extern crate alloc;
 
 pub mod command_processor;
+pub mod lamps;
+pub mod model_image;
 pub mod protocol;
 pub mod services;
 pub mod speech_output;
