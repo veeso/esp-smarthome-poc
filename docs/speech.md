@@ -9,11 +9,11 @@ Wake detection reuses the Oído models, so it adds no model of its own.
 The estimate covers the planned image with agent dispatch and speech playback.
 
 The current controller release, with both Oído models, the PicoTTS voice and
-the command processor stand-in, occupies **9,030,640 bytes** of the
-16,384,000-byte app partition selected by `espflash` for the N32R16V. This is
-the application image without the bootloader or partition table. Reproduce the
-measurement with the repository release profile (fat LTO, size optimization,
-Oído at optimization level 3):
+the esp-agent command processor, occupies **9,185,504 bytes** of the
+16,711,680-byte factory partition of `crates/esp-smarthome-poc/partitions.csv`.
+This is the application image without the bootloader or partition table.
+Reproduce the measurement with espflash 4.7.0 and the repository release
+profile (fat LTO, size optimization, Oído at optimization level 3):
 
 ```sh
 . "$HOME/export-esp.sh"
@@ -21,10 +21,19 @@ just download_oido_assets
 just build_s3 '--release --package esp-smarthome-poc'
 image_dir=$(mktemp -d)
 espflash save-image --chip esp32s3 --flash-size 32mb \
+  --partition-table crates/esp-smarthome-poc/partitions.csv \
   target/xtensa-esp32s3-none-elf/release/esp-smarthome-poc \
   "$image_dir/controller.bin"
 wc -c "$image_dir/controller.bin"
 ```
+
+The potion-base-2M model, 8,015,136 bytes packed with `esp-agent-pack`, is
+not in the image. The image and the model together pass the 16 MB limit of an
+app partition, so the model lives in the 8 MiB `model` data partition at
+16 MiB, which `just run` writes before the firmware. At boot the firmware
+copies the packed model into PSRAM before anything else allocates there, because
+PSRAM takes the address range where esp-agent maps a partition in place. The
+load time and the free heap after the copy are pending a board run.
 
 The command buffer reserves 966,400 bytes in PSRAM for 30 seconds of mono
 16 kHz PCM16 and 3,200 pre-roll samples. Peak internal RAM, peak PSRAM and
@@ -107,7 +116,12 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
    alignment and any data partitions. A debug ELF's file size includes
    information that never reaches flash. [Partition layout][partitions]
 2. Verify that the bootloader and model loader can read an asset placed
-   above the 16 MiB boundary in octal flash. The Oído firmware and PicoTTS
+   above the 16 MiB boundary in octal flash. The controller reads its `model`
+   partition at 16 MiB with esp-storage, and a board run has not yet confirmed
+   that this works. If the partition table or model partition cannot be read,
+   check the flash size reported in the boot log. If the `model` partition is
+   missing or its image is invalid, use `just run` to flash the model and
+   firmware. The Oído firmware and PicoTTS
    port use ESP-IDF services. Prototype the C bindings, allocation, task and
    flash-mapping support required by bare-metal Rust. [Flash addressing][flash] ·
    [Oído firmware][oido] · [PicoTTS port][pico]

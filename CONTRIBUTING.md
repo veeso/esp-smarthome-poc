@@ -35,12 +35,15 @@ just check
 ```
 
 The host recipes download the potion-base-2M embedding model that the command
-processor tests embed, so it needs no extra command.
+processor tests embed, so it needs no extra command. Chip builds also pack it
+with `esp-agent-pack`.
 
 For a hardware change, include the board variant, wiring and steps used to
 test it. Use the [wiring diagram](docs/wiring.md) as the reference pin map.
-Use `just run <board>` with the board connected to flash the release firmware
-and open the serial monitor; `<board>` is `n16r8` or `n32r16v`.
+Use `just run` with the N32R16V connected to write the model, flash the
+release firmware and open the serial monitor. Chip builds and `just run` need
+`esp-agent-pack`, which you install with
+`cargo install --locked esp-agent-pack --version 0.4.0`.
 
 ## Submit a pull request
 

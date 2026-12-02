@@ -8,10 +8,10 @@
 
 A voice-controlled lamp on the ESP32-S3, written in bare-metal Rust. In the
 planned demo, you say “smart home” to wake the controller. A green LED comes
-on while it listens for your command. Say “turn on the lamp” and the red lamp
+on while it listens for your command. Say “turn on the red lamp” and it
 lights up, followed by a spoken confirmation.
 The current firmware listens for “smart home”, logs the next command over USB,
-and speaks a reply. Command handling is still a stand-in. A separate
+and speaks a reply. Two lamps respond to spoken commands. A separate
 [microphone demo](#run-the-microphone-demo) transcribes speech on the board,
 and a [speaker demo](#run-the-speaker-demo) speaks built-in phrases.
 
@@ -117,34 +117,45 @@ Local recipes also use these tools:
 ## Flash the board
 
 Connect an ESP32-S3 over USB, with the microphone, the amplifier and speaker,
-and the green LED of the [wiring diagram](docs/wiring.md). Fetch the PicoTTS
-submodule and download the speech models once, then flash the board you have,
-`n16r8` or `n32r16v`, and open the serial monitor:
+and the green and red LEDs of the [wiring diagram](docs/wiring.md). The
+controller runs on the ESP32-S3-DevKitC-1-N32R16V only. Fetch the PicoTTS
+submodule, download the speech models once, and install `esp-agent-pack`
+with `cargo install --locked esp-agent-pack --version 0.4.0`. Then flash the
+board and open the serial monitor:
 
 ```sh
 . $HOME/export-esp.sh
 git submodule update --init
 just download_oido_assets
-just run n32r16v
+just run
 ```
+
+The firmware and the potion-base-2M model together do not fit one app
+partition. So `just run` packs the model with `esp-agent-pack`, writes it to
+its own `model` flash partition, and then flashes the firmware with the
+controller partition table. `just flash_agent_model` rewrites only the model.
 
 Then talk to it:
 
 1. Wait for `listening for "smart home"`, and say “smart home”.
 2. Wait for the green LED to come on, and say a command, such as “turn on the
-   desk lamp”. It has to start within 10 s and may last up to 30 s.
+   red lamp”. It has to start within 10 s and may last up to 30 s.
 3. The log shows the transcript and the `request:` line of the command
    processor, then the speaker reads the reply aloud. The LED goes out once
    the reply has played and the amplifier has shut down, and the next command
    needs a fresh “smart home”.
 
-A command that names no lamp, such as “turn on the lamp”, gets a question
-back. The LED stays on, and you answer without saying “smart home”.
+The controller knows two lamps. The red lamp is the red LED, which is
+independent of the green indicator. The blue lamp has no hardware yet, so
+switching it changes nothing on the board and reports success. A command that
+names no lamp, such as “turn on the lamp”, gets a question back: “Which lamp,
+the red lamp or the blue lamp?”. The LED stays on, and you answer without
+saying “smart home”.
 
 The microphone, wake phrase and transcription work as in the
 [microphone demo](#run-the-microphone-demo). Speech uses the PicoTTS voice of
-the [speaker demo](#run-the-speaker-demo), and command handling is still a
-stand-in that a later step replaces.
+the [speaker demo](#run-the-speaker-demo). Commands go to esp-agent with the
+potion-base-2M model.
 
 Reopen the monitor without flashing with `just monitor`. The log level
 defaults to `info` and is set by `ESP_LOG` in `.cargo/esp-config.toml`.

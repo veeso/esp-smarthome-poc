@@ -2,8 +2,9 @@
 
 This is the proposed bench wiring for the **ESP32-S3-DevKitC-1-N32R16V**,
 an INMP441 microphone breakout, a MAX98357A mono amplifier breakout, an
-8 Ω speaker, a red lamp LED and a green listening LED. The pin assignments
-await a hardware test.
+8 Ω speaker, a red lamp LED and a green listening LED. The pin assignments,
+including the red lamp LED on GPIO8, await a hardware test. The tested board
+revision is not recorded yet.
 Use the [parts list](hardware.md) to identify the modules.
 
 ![Wiring diagram showing the I²S microphone and speaker amplifier, red lamp on GPIO8 and green listening LED on GPIO11](wiring.svg)
@@ -59,11 +60,13 @@ for fitted pull-ups before adding resistors. [ESP32-S3 I²C guide][i2c]
 
 1. Connect USB. Measure amp SD/MODE relative to GND with reset held and
    again after release: expect less than 0.16 V in both cases. Run
-   `just run <board>`, where `<board>` is `n16r8` or `n32r16v`, with the ESP
-   toolchain loaded and the speech models downloaded. The current firmware
-   prints its greeting and listens for “smart home”. [Toolchain setup][setup]
-2. Once the GPIO drivers are available, toggle GPIO8 and GPIO11 separately.
-   Check that GPIO8 controls the red lamp and GPIO11 controls the green indicator.
+   `just run`, which writes the model and the firmware, with the ESP toolchain
+   loaded and the speech models downloaded. The current firmware prints its
+   greeting and listens for “smart home”. [Toolchain setup][setup]
+2. Check that the red LED on GPIO8 is the red lamp and starts off. Say “smart
+   home” and then “turn on the red lamp”: the red LED lights and the green
+   indicator on GPIO11 is not affected by it. The blue lamp has no hardware,
+   so “turn on the blue lamp” changes neither LED.
 3. Once playback is available, send a quiet tone in the left I²S slot with
    silence in the right. Check for about 3.3 V at amp SD/MODE and listen
    for the tone. After the last sample, check that SD/MODE returns below

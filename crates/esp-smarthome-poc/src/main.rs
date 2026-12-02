@@ -3,9 +3,11 @@
 //! Three Embassy tasks run the controller services, and talk only through
 //! channels of capacity one. `VoiceInput` uses the microphone, Oído and the
 //! green LED, `SpeechOutput` speaks with PicoTTS through the amplifier, and
-//! `CommandProcessor` is still a stand-in.
+//! `CommandProcessor` interprets lamp commands with esp-agent and the potion-base-2M
+//! model, which it loads from the `model` partition, and switches the red lamp
+//! on the red LED.
 //!
-//! Flash it with `just run <board>`.
+//! Flash the model and the firmware with `just run`.
 //!
 //! The firmware links the `oido` crate, so the flashed binary as distributed is
 //! licensed under the GNU GPL version 3. It also links PicoTTS and its US
@@ -22,6 +24,7 @@
 
 extern crate alloc;
 
+mod agent_model;
 mod channels;
 mod command_processor;
 use esp_smarthome_speech::heap;
@@ -46,6 +49,17 @@ async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(config);
     let psram_bytes = heap::init(peripherals.PSRAM);
     info!("PSRAM: {psram_bytes} bytes");
+    // The model is copied into PSRAM before anything else allocates there.
+    let model = agent_model::load(peripherals.FLASH).unwrap_or_else(|error| {
+        if error.is_fixed_by_flashing() {
+            panic!("{error}; write the model and the firmware with `just run`")
+        }
+        panic!("{error}; check the flash size in the log above")
+    });
+    info!(
+        "heap after the agent model: {free} bytes free",
+        free = esp_alloc::HEAP.free()
+    );
     let timers = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timers.timer0, peripherals.FROM_CPU_INTR0);
 
@@ -53,6 +67,8 @@ async fn main(spawner: Spawner) -> ! {
 
     // The green LED, active high.
     let led = Led::new(peripherals.GPIO11);
+    // The red lamp LED, active high. It starts off.
+    let red = Led::new(peripherals.GPIO8);
     // The microphone and the amplifier share the I2S bus. The amplifier
     // starts shut down, with GPIO12 low.
     let (mic, speaker) = audio(
@@ -71,7 +87,7 @@ async fn main(spawner: Spawner) -> ! {
     let speech = speech_output::Service::new(speaker);
 
     spawner.spawn(voice_input::run(service).expect("the task should be spawned once"));
-    spawner.spawn(command_processor::run().expect("the task should be spawned once"));
+    spawner.spawn(command_processor::run(model, red).expect("the task should be spawned once"));
     spawner.spawn(speech_output::run(speech).expect("the task should be spawned once"));
     core::future::pending().await
 }

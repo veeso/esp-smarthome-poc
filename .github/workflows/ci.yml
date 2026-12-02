@@ -53,6 +53,8 @@ jobs:
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
           just-version: "1.59.0"
+      - name: Install esp-agent-pack
+        run: cargo install --locked esp-agent-pack --version 0.4.0
       - name: Download Oído assets
         run: just download_oido_assets
       - name: Build
