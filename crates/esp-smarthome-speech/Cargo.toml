@@ -12,6 +12,10 @@ repository.workspace = true
 rust-version.workspace = true
 description = "Shared Oído speech recognition runtime for the ESP32-S3"
 
+[dependencies]
+oido-rs = { workspace = true }
+sha2 = { workspace = true }
+
 [target.'cfg(target_os = "none")'.dependencies]
 embassy-time = { workspace = true }
 esp-alloc = { workspace = true, features = ["esp32s3"] }
@@ -20,7 +24,6 @@ esp-rtos = { workspace = true, features = ["embassy", "esp-alloc", "esp32s3", "l
 esp-smarthome = { workspace = true }
 esp-smarthome-hw = { workspace = true }
 log = { workspace = true }
-oido-rs = { workspace = true }
 static_cell = { workspace = true }
 
 [lints]

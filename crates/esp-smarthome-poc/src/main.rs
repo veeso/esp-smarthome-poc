@@ -4,10 +4,11 @@
 //! channels of capacity one. `VoiceInput` uses the microphone, Oído and the
 //! green LED, `SpeechOutput` speaks with PicoTTS through the amplifier, and
 //! `CommandProcessor` interprets lamp commands with esp-agent and the potion-base-2M
-//! model, which it loads from the `model` partition, and switches the red lamp
-//! on the red LED.
+//! model, and switches the red lamp on the red LED. After initializing PSRAM,
+//! boot loads the command model from `model` and maps the `oido_am` and
+//! `oido_lm` partitions for `VoiceInput`.
 //!
-//! Flash the model and the firmware with `just run`.
+//! Flash the models and the firmware with `just run`.
 //!
 //! The firmware links the `oido` crate, so the flashed binary as distributed is
 //! licensed under the GNU GPL version 3. It also links PicoTTS and its US
@@ -27,16 +28,23 @@ extern crate alloc;
 mod agent_model;
 mod channels;
 mod command_processor;
-use esp_smarthome_speech::heap;
+mod partition;
+mod speech_models;
 mod speech_output;
 mod voice_input;
 
 use embassy_executor::Spawner;
+use esp_agent::Model;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
+use esp_hal::peripherals::FLASH;
 use esp_hal::timer::timg::TimerGroup;
 use esp_smarthome_hw::esp32s3::{Led, audio};
+use esp_smarthome_speech::heap;
+use esp_storage::FlashStorage;
 use log::info;
+
+use crate::speech_models::SpeechModels;
 
 // The default app descriptor required by the ESP-IDF bootloader.
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -49,17 +57,7 @@ async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(config);
     let psram_bytes = heap::init(peripherals.PSRAM);
     info!("PSRAM: {psram_bytes} bytes");
-    // The model is copied into PSRAM before anything else allocates there.
-    let model = agent_model::load(peripherals.FLASH).unwrap_or_else(|error| {
-        if error.is_fixed_by_flashing() {
-            panic!("{error}; write the model and the firmware with `just run`")
-        }
-        panic!("{error}; check the flash size in the log above")
-    });
-    info!(
-        "heap after the agent model: {free} bytes free",
-        free = esp_alloc::HEAP.free()
-    );
+    let (model, speech_models) = load_models(peripherals.FLASH);
     let timers = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timers.timer0, peripherals.FROM_CPU_INTR0);
 
@@ -81,8 +79,13 @@ async fn main(spawner: Spawner) -> ! {
         peripherals.GPIO12,
     )
     .expect("the I2S configuration should be valid");
-    let service =
-        voice_input::Service::new(mic, led, peripherals.CPU_CTRL, peripherals.FROM_CPU_INTR1);
+    let service = voice_input::Service::new(
+        mic,
+        led,
+        peripherals.CPU_CTRL,
+        peripherals.FROM_CPU_INTR1,
+        speech_models,
+    );
     // Loaded after Oído, which first reserves its internal RAM.
     let speech = speech_output::Service::new(speaker);
 
@@ -90,4 +93,32 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(command_processor::run(model, red).expect("the task should be spawned once"));
     spawner.spawn(speech_output::run(speech).expect("the task should be spawned once"));
     core::future::pending().await
+}
+
+/// Loads the command model and maps the Oído models, and panics when it cannot.
+///
+/// It is a function of its own so that the panic messages stay out of the stack frame
+/// of `main`.
+#[inline(never)]
+fn load_models(flash: FLASH<'static>) -> (Model, SpeechModels) {
+    let mut flash = FlashStorage::new(flash);
+    info!(
+        "flash: {capacity} bytes detected",
+        capacity = flash.capacity()
+    );
+    let partitions = partition::read(&mut flash);
+    // The model is copied into PSRAM before anything else allocates there.
+    let model = agent_model::load(&mut flash, partitions.command).unwrap_or_else(|error| {
+        if error.is_fixed_by_flashing() {
+            panic!("{error}; write the model and the firmware with `just run`")
+        }
+        panic!("{error}; check the flash size in the log above")
+    });
+    info!(
+        "heap after the agent model: {free} bytes free",
+        free = esp_alloc::HEAP.free()
+    );
+    // Mapped after `heap::init`, so the pages follow the PSRAM mapping.
+    let speech_models = speech_models::map(partitions.speech);
+    (model, speech_models)
 }

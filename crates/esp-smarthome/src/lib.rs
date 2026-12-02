@@ -17,8 +17,10 @@
 extern crate alloc;
 
 pub mod command_processor;
+pub mod flash_map;
 pub mod lamps;
 pub mod model_image;
+pub mod model_partitions;
 pub mod protocol;
 pub mod services;
 pub mod speech_output;

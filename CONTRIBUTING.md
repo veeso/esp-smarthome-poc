@@ -22,14 +22,13 @@ just test
 
 ## Verify a change
 
-Load the ESP environment, fetch the PicoTTS submodule, and download the speech
-models before running the full quality gate. Every chip build of the controller
-firmware and the microphone demo needs the models.
+Load the ESP environment and fetch the PicoTTS submodule before running the
+full quality gate. The chip recipes download the speech models, which the
+microphone demo embeds.
 
 ```sh
 . "$HOME/export-esp.sh"
 git submodule update --init
-just download_oido_assets
 just fmt
 just check
 ```
@@ -38,11 +37,15 @@ The host recipes download the potion-base-2M embedding model that the command
 processor tests embed, so it needs no extra command. Chip builds also pack it
 with `esp-agent-pack`.
 
+Run `just test_oido_artifacts` to verify that the release controller excludes
+both Oído payloads and that the microphone demo and its ESP32-S3 benchmark
+embed them.
+
 For a hardware change, include the board variant, wiring and steps used to
 test it. Use the [wiring diagram](docs/wiring.md) as the reference pin map.
-Use `just run` with the N32R16V connected to write the model, flash the
-release firmware and open the serial monitor. Chip builds and `just run` need
-`esp-agent-pack`, which you install with
+Use `just run` with the N32R16V connected to write the speech models and the
+command model, flash the release firmware and open the serial monitor.
+Chip builds and `just run` need `esp-agent-pack`, which you install with
 `cargo install --locked esp-agent-pack --version 0.4.0`.
 
 ## Submit a pull request

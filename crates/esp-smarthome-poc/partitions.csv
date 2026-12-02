@@ -1,7 +1,11 @@
 # Partition table of the controller firmware for the 32 MiB N32R16V.
-# `just flash_agent_model` writes the packed potion-base-2M image to `model`.
+# `just flash_agent_model` writes the packed potion-base-2M image to `model`, and
+# `just flash_oido_models` writes the Oído models to `oido_am` and `oido_lm`.
+# The Oído partitions start on 64 KiB boundaries, because the firmware maps them.
 # Name,   Type, SubType,   Offset,    Size,     Flags
 nvs,      data, nvs,       0x9000,    0x6000,
 phy_init, data, phy,       0xf000,    0x1000,
-factory,  app,  factory,   0x10000,   0xFF0000,
+factory,  app,  factory,   0x10000,   0x3F0000,
+oido_am,  data, undefined, 0x400000,  0x600000,
+oido_lm,  data, undefined, 0xA00000,  0x200000,
 model,    data, undefined, 0x1000000, 0x800000,

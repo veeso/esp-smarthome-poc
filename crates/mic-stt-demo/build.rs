@@ -1,4 +1,4 @@
-//! Configures the linker of the ESP32-S3 firmware.
+//! Configures the linker of the ESP32-S3 firmware and checks its embedded models.
 
 fn main() {
     explain_linker_errors();
@@ -7,6 +7,7 @@ fn main() {
         return;
     }
     check_linker_available();
+    check_models_available();
 
     let script = std::env::current_exe().expect("a build script knows its own path");
     println!(
@@ -15,6 +16,18 @@ fn main() {
     );
     // `linkall.x` is provided by esp-hal and must be the last linker script.
     println!("cargo:rustc-link-arg=-Tlinkall.x");
+}
+
+/// Stops the build with instructions when the embedded models are missing.
+fn check_models_available() {
+    for name in ["oido_v2b.tnm", "oido_v2.tlm"] {
+        let path = format!("../../models/oido/{name}");
+        println!("cargo:rerun-if-changed={path}");
+        assert!(
+            std::path::Path::new(&path).is_file(),
+            "{path} is missing; run just download_oido_assets first"
+        );
+    }
 }
 
 /// Stops the build with instructions when the Xtensa linker is not in `PATH`.

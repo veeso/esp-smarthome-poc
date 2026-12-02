@@ -55,10 +55,8 @@ jobs:
           just-version: "1.59.0"
       - name: Install esp-agent-pack
         run: cargo install --locked esp-agent-pack --version 0.4.0
-      - name: Download Oído assets
-        run: just download_oido_assets
-      - name: Build
-        run: just build_s3 --release
+      - name: Build and verify Oído model placement
+        run: just test_oido_artifacts
       - name: Lint
         run: just clippy_s3 "-- -D warnings"
       - name: Build documentation

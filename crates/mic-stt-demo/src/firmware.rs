@@ -32,6 +32,7 @@ use esp_smarthome_speech::speech_to_text::SpeechToText;
 use log::{info, warn};
 use oido::BLOCK_SAMPLES;
 
+use crate::oido_models;
 use crate::state::{Effect, Event, Machine, State};
 
 /// Blocks of the boot check of the microphone (1 s).
@@ -83,7 +84,12 @@ async fn main(_spawner: Spawner) -> ! {
         }
     }
 
-    let mut stt = SpeechToText::load(second_core);
+    let mut stt = SpeechToText::load(
+        second_core,
+        &oido_models::ACOUSTIC_MODEL.0,
+        &oido_models::LANGUAGE_MODEL.0,
+    )
+    .unwrap_or_else(|error| panic!("speech engine failed to load: {error}"));
     let text = stt.transcribe(&clip);
     info!("self-test transcript: {text:?}");
     drop(clip);

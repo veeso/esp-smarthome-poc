@@ -7,11 +7,11 @@ host_cargo := "cargo +" + host_toolchain
 # Firmware package, which builds only for the ESP32-S3.
 firmware := "esp-smarthome-poc"
 
-# Partition table of the controller firmware, with the factory app and the model partition.
+# Partition table of the controller firmware, with the factory app, the Oído model partitions and the model partition.
 controller_partitions := "crates/esp-smarthome-poc/partitions.csv"
 
 # Packages that build and test on regular computers.
-host_packages := "--package esp-smarthome --package esp-smarthome-hw --package mic-stt-demo --package picotts --package speaker-tts-demo"
+host_packages := "--package esp-smarthome --package esp-smarthome-hw --package esp-smarthome-speech --package mic-stt-demo --package picotts --package speaker-tts-demo"
 
 # Microphone speech-to-text demo firmware.
 mic_demo := "mic-stt-demo"
@@ -42,6 +42,12 @@ agent_model_image := "target/potion-base-2M.bin"
 
 # Offset of the model partition in the controller partition table.
 agent_model_offset := "0x1000000"
+
+# Offset of the oido_am partition in the controller partition table.
+oido_acoustic_offset := "0x400000"
+
+# Offset of the oido_lm partition in the controller partition table.
+oido_language_offset := "0xA00000"
 
 # Download the potion-base-2M embedding model that the host tests embed and the controller's model partition holds.
 [group('build')]
@@ -85,37 +91,46 @@ pack_agent_model: download_agent_model
 flash_agent_model args="": pack_agent_model
   espflash write-bin --chip esp32s3 {{ args }} {{ agent_model_offset }} "{{ agent_model_image }}"
 
+# Download both Oído speech models.
+_download_oido_models: \
+  (_download_oido_asset oido_model_url "." "oido_v2b.tnm" "9e8b40913f532fb44b716a1f882f38b3b21e220713e417899aba32ace8c35066") \
+  (_download_oido_asset oido_model_url "." "oido_v2.tlm" "8329a4c94992653f6d1592be1d7747f2d3009473767d0d25c81c17a72af91283")
+
 # Download the Oído models and test clips that the demo and its bench example use.
 [group('build')]
-download_oido_assets:
+download_oido_assets: _download_oido_models _download_oido_clips
+
+_download_oido_clips: \
+  (_download_oido_asset oido_clip_url "clips" "b05.wav" "66c6582b36f92d2e62e2103dccb999a55c01eb237c6e5aa60fa0ed3548233854") \
+  (_download_oido_asset oido_clip_url "clips" "b14.wav" "d32a966cb9aeb13f4c33da901a05b4fb07cc76434e42246c3800f98766804851") \
+  (_download_oido_asset oido_clip_url "clips" "b16.wav" "2b138df7e2bdf5c54c99c7a6b9878efffdd112eb3591ac4cb21c42950eb91ed8")
+
+_download_oido_asset url folder name checksum:
   #!/usr/bin/env bash
   set -euo pipefail
-  mkdir -p "{{ oido_assets_dir }}/clips"
-  for entry in \
-    "{{ oido_model_url }} oido_v2b.tnm 9e8b40913f532fb44b716a1f882f38b3b21e220713e417899aba32ace8c35066 ." \
-    "{{ oido_model_url }} oido_v2.tlm 8329a4c94992653f6d1592be1d7747f2d3009473767d0d25c81c17a72af91283 ." \
-    "{{ oido_clip_url }} b05.wav 66c6582b36f92d2e62e2103dccb999a55c01eb237c6e5aa60fa0ed3548233854 clips" \
-    "{{ oido_clip_url }} b14.wav d32a966cb9aeb13f4c33da901a05b4fb07cc76434e42246c3800f98766804851 clips" \
-    "{{ oido_clip_url }} b16.wav 2b138df7e2bdf5c54c99c7a6b9878efffdd112eb3591ac4cb21c42950eb91ed8 clips"
-  do
-    read -r url name checksum folder <<< "$entry"
-    path="{{ oido_assets_dir }}/$folder/$name"
-    if [ -f "$path" ] && echo "$checksum  $path" | shasum -a 256 -c --status; then
-      continue
-    fi
-    echo "downloading $name"
-    curl --fail --location --silent --show-error --output "$path.part" "$url/$name"
-    if ! echo "$checksum  $path.part" | shasum -a 256 -c --status; then
-      rm -f "$path.part"
-      echo "checksum mismatch for $name from $url" >&2
-      exit 1
-    fi
-    mv "$path.part" "$path"
-  done
+  mkdir -p "{{ oido_assets_dir }}/{{ folder }}"
+  path="{{ oido_assets_dir }}/{{ folder }}/{{ name }}"
+  if [ -f "$path" ] && echo "{{ checksum }}  $path" | shasum -a 256 -c --status; then
+    exit 0
+  fi
+  echo "downloading {{ name }}"
+  curl --fail --location --silent --show-error --output "$path.part" "{{ url }}/{{ name }}"
+  if ! echo "{{ checksum }}  $path.part" | shasum -a 256 -c --status; then
+    rm -f "$path.part"
+    echo "checksum mismatch for {{ name }} from {{ url }}" >&2
+    exit 1
+  fi
+  mv "$path.part" "$path"
+
+# Write the Oído models to the oido_am and oido_lm partitions of the N32R16V.
+[group('build')]
+flash_oido_models args="": _download_oido_models
+  espflash write-bin --chip esp32s3 {{ args }} {{ oido_acoustic_offset }} "{{ oido_assets_dir }}/oido_v2b.tnm"
+  espflash write-bin --chip esp32s3 {{ args }} {{ oido_language_offset }} "{{ oido_assets_dir }}/oido_v2.tlm"
 
 # Build the firmwares and the libraries for the ESP32-S3.
 [group('build')]
-build_s3 args="": pack_agent_model
+build_s3 args="": download_oido_assets pack_agent_model
   cargo build --locked --workspace {{ args }}
 
 # Build every target for this computer.
@@ -131,16 +146,17 @@ build args="": (build_s3 args) (build_host args)
 [group('build')]
 release args="": (build_s3 ("--release " + args)) (build_host ("--release " + args))
 
-# Write the model, flash the controller firmware in release mode to the N32R16V, and open the serial monitor.
+# Write the speech and command models, flash the controller firmware in release mode to the N32R16V, and open the serial monitor.
 [group('build')]
 [arg('args', pattern='(|-.*)')]
-run args="": flash_agent_model
+run args="": flash_oido_models flash_agent_model
   cargo run --locked --release --package {{ firmware }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 --flash-size 32mb --partition-table {{ controller_partitions }}"' {{ args }}
 
 # Flash the microphone demo in release mode and open the serial monitor; board is n16r8 or n32r16v.
 # The N16R8 has quad flash, which reads the models at QIO 80 MHz instead of the default DIO 40 MHz.
 [group('build')]
-run_mic_demo board args="":
+run_mic_demo board args="": _download_oido_models
+  {{ if args =~ '(^|\s)--example[=\s]' { "just _download_oido_clips" } else { "" } }}
   cargo run --locked --release --package {{ mic_demo }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 {{ if board == "n16r8" { "--flash-size 16mb --flash-mode qio --flash-freq 80mhz" } else if board == "n32r16v" { "--flash-size 32mb" } else { error("board must be n16r8 or n32r16v") } }}"' {{ args }}
 
 # Flash the speaker demo in release mode and open the serial monitor; board is n16r8 or n32r16v.
