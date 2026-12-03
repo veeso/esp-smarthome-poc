@@ -21,9 +21,11 @@ speaker directly. See the [wiring diagram and pin map](wiring.md) for assembly.
   for the Adafruit #3006 circuit shown in the wiring guide.
 - **1 speaker.** A passive 8 Ω, 3 W miniature speaker with two wire leads
   fits the amplifier's screw terminal. [Amazon.it speaker search][buy-speaker]
-- **2 LEDs and 2 resistors.** Use a red LED for the lamp and a green LED for
-  the listening indicator. Choose low-current indicator LEDs suitable for
-  3.3 V GPIO and put a separate 330 Ω resistor in series with each.
+- **3 LEDs and 3 resistors.** Use a red and a blue LED for the lamps and a
+  green LED for the listening indicator. Choose low-current indicator LEDs
+  suitable for 3.3 V GPIO and put a separate 330 Ω resistor in series with
+  each. Pick a blue LED with a forward voltage of about 3.0 V or less, since
+  a higher one is dim on 3.3 V.
 - **Bench supplies.** One USB data cable matching the board connector, a
   solderless breadboard and jumper wires. Female-to-male jumpers also work
   if a wide development board covers both rows of a breadboard.

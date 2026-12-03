@@ -1,8 +1,8 @@
 //! The lamps the controller knows, and the switch that drives them.
 //!
-//! The controller has two lamps with stable identities: the red lamp, which is
-//! the red LED of the board, and the blue lamp, which has no hardware yet.
-//! [`LAMPS`] names them for the command processor, and [`Lamps`] switches them.
+//! The controller has two lamps with stable identities: the red lamp and the
+//! blue lamp, which are the red and the blue LED of the board. [`LAMPS`] names
+//! them for the command processor, and [`Lamps`] switches them.
 
 use esp_agent::{TargetCatalog, TargetId, targets};
 
@@ -36,8 +36,7 @@ pub trait Power {
 
 /// Switches the lamps of [`LAMPS`].
 ///
-/// The red lamp is driven through `R`. The blue lamp has no hardware, so
-/// switching it changes nothing and always succeeds.
+/// Each lamp is driven through its own `L`.
 ///
 /// # Examples
 ///
@@ -57,34 +56,35 @@ pub trait Power {
 ///     }
 /// }
 ///
-/// let mut lamps = Lamps::new(Led::default());
+/// let mut lamps = Lamps::new(Led::default(), Led::default());
 /// lamps.switch(RED_LAMP, Action::TurnOn)?;
 /// # Ok::<(), SwitchError>(())
 /// ```
 #[derive(Debug)]
-pub struct Lamps<R> {
-    red: R,
+pub struct Lamps<L> {
+    red: L,
+    blue: L,
 }
 
-impl<R> Lamps<R> {
-    /// Creates the switch over the device of the red lamp.
+impl<L> Lamps<L> {
+    /// Creates the switch over the devices of the red and the blue lamp.
     ///
-    /// The red lamp is expected to be off, as the firmware's LED is when it
+    /// Both lamps are expected to be off, as the firmware's LEDs are when it
     /// starts.
     #[must_use]
-    pub const fn new(red: R) -> Self {
-        Self { red }
+    pub const fn new(red: L, blue: L) -> Self {
+        Self { red, blue }
     }
 }
 
-impl<R> LampSwitch for Lamps<R>
+impl<L> LampSwitch for Lamps<L>
 where
-    R: Power,
+    L: Power,
 {
     fn switch(&mut self, lamp: TargetId, action: Action) -> Result<(), SwitchError> {
         match lamp {
             RED_LAMP => self.red.set_power(action == Action::TurnOn),
-            BLUE_LAMP => Ok(()),
+            BLUE_LAMP => self.blue.set_power(action == Action::TurnOn),
             _ => Err(SwitchError),
         }
     }
@@ -99,13 +99,13 @@ mod tests {
     use super::{BLUE_LAMP, LAMPS, LampSwitch as _, Lamps, Power, RED_LAMP};
     use crate::command_processor::{Action, SwitchError};
 
-    /// Counts the times the red LED is asked to switch.
+    /// Counts the times a lamp is asked to switch.
     #[derive(Debug, Default)]
-    struct CountingRed {
+    struct CountingLamp {
         switches: usize,
     }
 
-    impl Power for CountingRed {
+    impl Power for CountingLamp {
         fn set_power(&mut self, _on: bool) -> Result<(), SwitchError> {
             self.switches += 1;
             Ok(())
@@ -141,8 +141,9 @@ mod tests {
 
     #[test]
     fn should_refuse_an_unknown_lamp_without_switching() {
-        let mut lamps = Lamps::new(CountingRed::default());
+        let mut lamps = Lamps::new(CountingLamp::default(), CountingLamp::default());
         assert_eq!(lamps.switch(3, Action::TurnOn), Err(SwitchError));
         assert_eq!(lamps.red.switches, 0);
+        assert_eq!(lamps.blue.switches, 0);
     }
 }

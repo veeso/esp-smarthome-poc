@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="565" viewBox="0 0 960 565"
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="595" viewBox="0 0 960 595"
      role="img" aria-labelledby="title desc">
   <title id="title">Voice-controlled lamp wiring</title>
   <desc id="desc">The ESP32-S3 supplies 3.3 V to the INMP441 and 5 V to the MAX98357A.
     Both share ground, bit clock GPIO4 and word select GPIO5. Mic L/R is grounded.
     GPIO6 receives mic serial data and GPIO7 sends speaker data. GPIO12 controls amp
-    shutdown via SD/MODE, with a 10 kΩ pull-down to ground. GPIO8 drives the red lamp
-    and GPIO11 drives the green listening LED, each through its own 330-ohm resistor
-    to common ground. The speaker connects across the amplifier outputs.</desc>
+    shutdown via SD/MODE, with a 10 kΩ pull-down to ground. GPIO8 drives the red lamp,
+    GPIO13 drives the blue lamp and GPIO11 drives the green listening LED, each through
+    its own 330-ohm resistor to common ground. The speaker connects across the amplifier outputs.</desc>
   <style>
     text { font-family: sans-serif; font-size: 16px; fill: #192d3d; }
     .part { font-size: 22px; font-weight: bold; }
@@ -21,7 +21,7 @@
     .data { stroke: #315d3a; }
     .lamp { stroke: #885728; }
   </style>
-  <rect width="960" height="565" fill="#fafbfd"/>
+  <rect width="960" height="595" fill="#fafbfd"/>
 
   <!-- Board and breakout edges terminate the wires at their labelled pins. -->
   <rect class="box" x="24" y="24" width="205" height="300" rx="10"/>
@@ -66,31 +66,40 @@
   <g class="center">
     <text x="480" y="219">GPIO4 · shared bit clock</text>
     <text x="480" y="256">GPIO5 · shared word select</text>
-    <text x="370" y="399">GPIO8</text><text x="480" y="399">GPIO11</text>
-    <text x="597" y="399">GND</text>
+    <text x="370" y="399">GPIO8</text><text x="455" y="399">GPIO13</text>
+    <text x="540" y="399">GPIO11</text><text x="604" y="399">GND</text>
     <text x="787" y="382">OUT+</text><text x="879" y="382">OUT−</text>
   </g>
 
   <!-- Each LED has its own resistor. Only their cathodes share a net. -->
   <g fill="white" stroke="#885728" stroke-width="2">
-    <path class="wire lamp" d="M370 414 V433 M370 466 V488 M480 414 V433 M480 466 V488"/>
+    <path class="wire lamp" d="M370 414 V433 M370 466 V488 M455 414 V433 M455 466 V488 M540 414 V433 M540 466 V488"/>
     <rect x="363" y="433" width="14" height="33"/>
-    <rect x="473" y="433" width="14" height="33"/>
+    <rect x="448" y="433" width="14" height="33"/>
+    <rect x="533" y="433" width="14" height="33"/>
   </g>
-  <text class="right" x="350" y="455">330 Ω</text><text x="500" y="455">330 Ω</text>
+  <text x="384" y="455">330 Ω</text><text x="469" y="455">330 Ω</text>
+  <text x="554" y="455">330 Ω</text>
   <g fill="#b84c43" stroke="#933b35" stroke-width="2">
     <path d="M360 488 H380 L370 507 Z M358 509 H382"/>
     <path d="M378 500 l9 8 m-5 -1 l5 1 -1 -5 M381 493 l9 8 m-5 -1 l5 1 -1 -5" fill="none"/>
   </g>
-  <g fill="#478555" stroke="#315d3a" stroke-width="2">
-    <path d="M470 488 H490 L480 507 Z M468 509 H492"/>
-    <path d="M488 500 l9 8 m-5 -1 l5 1 -1 -5 M491 493 l9 8 m-5 -1 l5 1 -1 -5" fill="none"/>
+  <g fill="#3f6fb5" stroke="#2c5190" stroke-width="2">
+    <path d="M445 488 H465 L455 507 Z M443 509 H467"/>
+    <path d="M463 500 l9 8 m-5 -1 l5 1 -1 -5 M466 493 l9 8 m-5 -1 l5 1 -1 -5" fill="none"/>
   </g>
-  <path class="wire ground" d="M370 509 V540 H597 V414 M480 509 V540"/>
-  <circle cx="480" cy="540" r="4.5" fill="#394653"/>
-  <text class="right" x="345" y="501">Red lamp</text>
-  <text x="507" y="495">Green LED</text>
-  <text class="note" x="507" y="514">Listening</text>
+  <g fill="#478555" stroke="#315d3a" stroke-width="2">
+    <path d="M530 488 H550 L540 507 Z M528 509 H552"/>
+    <path d="M548 500 l9 8 m-5 -1 l5 1 -1 -5 M551 493 l9 8 m-5 -1 l5 1 -1 -5" fill="none"/>
+  </g>
+  <path class="wire ground" d="M370 509 V540 H610 V414 M455 509 V540 M540 509 V540"/>
+  <circle cx="455" cy="540" r="4.5" fill="#394653"/>
+  <circle cx="540" cy="540" r="4.5" fill="#394653"/>
+  <g class="center">
+    <text x="370" y="563">Red lamp</text><text x="455" y="563">Blue lamp</text>
+    <text x="540" y="563">Green LED</text>
+    <text class="note" x="540" y="581">Listening</text>
+  </g>
   <path class="wire data" d="M787 394 V420 M879 394 V420"/>
   <rect class="box" x="749" y="420" width="168" height="60" rx="8"/>
   <g class="center">

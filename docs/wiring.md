@@ -2,12 +2,12 @@
 
 This is the proposed bench wiring for the **ESP32-S3-DevKitC-1-N32R16V**,
 an INMP441 microphone breakout, a MAX98357A mono amplifier breakout, an
-8 Ω speaker, a red lamp LED and a green listening LED. The pin assignments,
-including the red lamp LED on GPIO8, await a hardware test. The tested board
-revision is not recorded yet.
+8 Ω speaker, a red and a blue lamp LED and a green listening LED. The pin
+assignments, including the lamp LEDs on GPIO8 and GPIO13, await a hardware
+test. The tested board revision is not recorded yet.
 Use the [parts list](hardware.md) to identify the modules.
 
-![Wiring diagram showing the I²S microphone and speaker amplifier, red lamp on GPIO8 and green listening LED on GPIO11](wiring.svg)
+![Wiring diagram showing the I²S microphone and speaker amplifier, red lamp on GPIO8, blue lamp on GPIO13 and green listening LED on GPIO11](wiring.svg)
 
 ## Connect the board
 
@@ -20,7 +20,7 @@ module's octal memory. [DevKitC-1 header and power options][board]
 | ---------- | ----------- | ---------------------------------------------------- |
 | 3V3        | 1 or 2      | INMP441 VDD                                          |
 | 5V         | 21          | MAX98357A VIN                                        |
-| G (GND)    | 22          | Mic GND and L/R, amp GND, both LED cathodes          |
+| G (GND)    | 22          | Mic GND and L/R, amp GND, all LED cathodes           |
 | GPIO4      | 4           | Mic SCK and amp BCLK (shared bit clock)              |
 | GPIO5      | 5           | Mic WS and amp LRC (shared word select)              |
 | GPIO6      | 6           | Mic SD (serial data from mic to ESP)                 |
@@ -28,6 +28,7 @@ module's octal memory. [DevKitC-1 header and power options][board]
 | GPIO8      | 12          | 330 Ω resistor to red lamp LED anode                 |
 | GPIO11     | 17          | Separate 330 Ω resistor to green listening LED anode |
 | GPIO12     | 18          | Amp SD/MODE (shutdown); 10 kΩ from SD/MODE to GND    |
+| GPIO13     | 19          | Separate 330 Ω resistor to blue lamp LED anode       |
 
 - **Microphone.** Grounding L/R selects the left audio slot. Power VDD from
   3V3. Check whether the breakout includes the datasheet's 100 kΩ pull-down
@@ -47,7 +48,7 @@ module's octal memory. [DevKitC-1 header and power options][board]
   1.4 V the amplifier plays the left slot. [Amplifier pinout][amp]
 - **LEDs.** Connect each GPIO through its resistor to its LED's anode.
   Connect each cathode (usually the short leg, beside the flat edge) to the
-  common ground rail. Driving either output high lights that LED independently.
+  common ground rail. Driving an output high lights its LED independently.
 
 ## Optional I2C sensor
 
@@ -63,10 +64,10 @@ for fitted pull-ups before adding resistors. [ESP32-S3 I²C guide][i2c]
    `just run`, which writes the model and the firmware, with the ESP toolchain
    loaded and the speech models downloaded. The current firmware prints its
    greeting and listens for “smart home”. [Toolchain setup][setup]
-2. Check that the red LED on GPIO8 is the red lamp and starts off. Say “smart
-   home” and then “turn on the red lamp”: the red LED lights and the green
-   indicator on GPIO11 is not affected by it. The blue lamp has no hardware,
-   so “turn on the blue lamp” changes neither LED.
+2. Check that the red LED on GPIO8 and the blue LED on GPIO13 start off. Say
+   “smart home” and then “turn on the red lamp”: only the red LED lights, and
+   the green indicator on GPIO11 is not affected by it. Do the same with “turn
+   on the blue lamp” and check that only the blue LED changes.
 3. Once playback is available, send a quiet tone in the left I²S slot with
    silence in the right. Check for about 3.3 V at amp SD/MODE and listen
    for the tone. After the last sample, check that SD/MODE returns below
