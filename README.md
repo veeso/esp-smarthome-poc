@@ -35,14 +35,14 @@ board.
 | ---------------------- | ------------------------------------------------------- |
 | Turn on the red lamp   | The red LED lights up.                                  |
 | Turn the red lamp off  | The red LED goes out.                                   |
-| Turn on the blue lamp  | The controller says "Blue lamp turned on".              |
-| Turn off the blue lamp | The controller says "Blue lamp turned off".             |
+| Turn on the blue lamp  | The blue LED lights up.                                 |
+| Turn off the blue lamp | The blue LED goes out.                                  |
 | Turn it off            | Switches off the last lamp you successfully controlled. |
 
-The red lamp is the wired red LED. The blue lamp is simulated, so you only
-hear a confirmation. You can put “on” or “off” before or after either lamp
-name, as in “turn on the red lamp” or “turn the red lamp on”. You can add
-“please” at the beginning or end.
+The lamps are the wired red and blue LEDs, and the controller confirms each
+change aloud. You can put “on” or “off” before or after either lamp name, as
+in “turn on the red lamp” or “turn the red lamp on”. You can add “please” at
+the beginning or end.
 
 To try a follow-up, turn on the red lamp, wait for the confirmation, say
 “smart home” again, then say “turn it off”. If the controller has no previous

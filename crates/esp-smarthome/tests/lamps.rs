@@ -1,5 +1,5 @@
 //! Switches the red and blue lamps of the real catalog through `CommandProcessor`,
-//! on a simulated board with a red lamp LED and a green indicator LED.
+//! on a simulated board with a red and a blue lamp LED and a green indicator LED.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,24 +16,55 @@ static POTION: Model = model!("../../models/potion-base-2M");
 /// must never change it.
 #[derive(Debug, Default)]
 struct Board {
-    red: bool,
+    red: LampLed,
+    blue: LampLed,
     green: bool,
-    red_switches: usize,
     broken: bool,
 }
 
-/// The red lamp LED of a shared board.
-#[derive(Debug)]
-struct SimulatedRed(Rc<RefCell<Board>>);
+/// The state of one lamp LED, and the times it was asked to switch.
+#[derive(Debug, Default)]
+struct LampLed {
+    on: bool,
+    switches: usize,
+}
 
-impl Power for SimulatedRed {
+/// The color of a simulated lamp LED.
+#[derive(Debug, Clone, Copy)]
+enum Color {
+    Red,
+    Blue,
+}
+
+/// One lamp LED of a shared board.
+#[derive(Debug)]
+struct SimulatedLamp {
+    board: Rc<RefCell<Board>>,
+    color: Color,
+}
+
+impl SimulatedLamp {
+    fn new(board: &Rc<RefCell<Board>>, color: Color) -> Self {
+        Self {
+            board: Rc::clone(board),
+            color,
+        }
+    }
+}
+
+impl Power for SimulatedLamp {
     fn set_power(&mut self, on: bool) -> Result<(), SwitchError> {
-        let mut board = self.0.borrow_mut();
-        board.red_switches += 1;
-        if board.broken {
+        let mut board = self.board.borrow_mut();
+        let broken = board.broken;
+        let led = match self.color {
+            Color::Red => &mut board.red,
+            Color::Blue => &mut board.blue,
+        };
+        led.switches += 1;
+        if broken {
             return Err(SwitchError);
         }
-        board.red = on;
+        led.on = on;
         Ok(())
     }
 }
@@ -50,7 +81,10 @@ impl TimerControl for NoTimers {
 /// Runs `script` on a fresh processor over `board`, and returns the replies.
 fn converse(board: &Rc<RefCell<Board>>, script: &[Request]) -> Vec<Option<SpokenReply>> {
     let knowledge = Knowledge::<Action>::new(Embedder::new(POTION));
-    let lamps = Lamps::new(SimulatedRed(Rc::clone(board)));
+    let lamps = Lamps::new(
+        SimulatedLamp::new(board, Color::Red),
+        SimulatedLamp::new(board, Color::Blue),
+    );
     let mut processor = CommandProcessor::new(POTION, &knowledge, &LAMPS, lamps, NoTimers)
         .expect("the store uses potion-base-2M");
     script
@@ -82,17 +116,18 @@ fn listening_board() -> Rc<RefCell<Board>> {
 #[test]
 fn should_start_off_and_switch_the_red_lamp_on_and_off() {
     let board = listening_board();
-    assert!(!board.borrow().red);
+    assert!(!board.borrow().red.on);
     let replies = converse(&board, &[say("turn on the red lamp")]);
     assert_eq!(replies, [Some(closing("Red lamp turned on"))]);
-    assert!(board.borrow().red);
+    assert!(board.borrow().red.on);
 
     let replies = converse(&board, &[say("Turn the red lamp off.")]);
     assert_eq!(replies, [Some(closing("Red lamp turned off"))]);
     let board = board.borrow();
-    assert!(!board.red);
+    assert!(!board.red.on);
     assert!(board.green, "the green indicator belongs to VoiceInput");
-    assert_eq!(board.red_switches, 2);
+    assert_eq!(board.red.switches, 2);
+    assert_eq!(board.blue.switches, 0);
 }
 
 #[test]
@@ -109,41 +144,48 @@ fn should_keep_the_red_lamp_on_when_asked_twice() {
             Some(closing("Red lamp turned on"))
         ]
     );
-    assert!(board.borrow().red);
+    assert!(board.borrow().red.on);
 }
 
 #[test]
-fn should_switch_the_blue_lamp_without_touching_the_leds() {
+fn should_start_off_and_switch_the_blue_lamp_on_and_off() {
     let board = listening_board();
-    board.borrow_mut().red = true;
+    assert!(!board.borrow().blue.on);
+    let replies = converse(&board, &[say("turn on the blue lamp")]);
+    assert_eq!(replies, [Some(closing("Blue lamp turned on"))]);
+    assert!(board.borrow().blue.on);
+
+    let replies = converse(&board, &[say("turn off the blue lamp")]);
+    assert_eq!(replies, [Some(closing("Blue lamp turned off"))]);
+    let board = board.borrow();
+    assert!(!board.blue.on);
+    assert!(board.green, "the green indicator belongs to VoiceInput");
+    assert_eq!(board.blue.switches, 2);
+    assert_eq!(board.red.switches, 0);
+}
+
+#[test]
+fn should_reply_failure_and_keep_the_lamps_when_the_leds_fail() {
+    let board = listening_board();
+    board.borrow_mut().broken = true;
     let replies = converse(
         &board,
-        &[say("turn off the blue lamp"), say("turn on the blue lamp")],
+        &[say("turn on the red lamp"), say("turn on the blue lamp")],
     );
     assert_eq!(
         replies,
         [
-            Some(closing("Blue lamp turned off")),
-            Some(closing("Blue lamp turned on"))
+            Some(closing("Could not turn on the red lamp")),
+            Some(closing("Could not turn on the blue lamp"))
         ]
     );
     let board = board.borrow();
-    assert!(board.red);
-    assert!(board.green);
-    assert_eq!(board.red_switches, 0);
+    assert!(!board.red.on);
+    assert!(!board.blue.on);
 }
 
 #[test]
-fn should_reply_failure_and_keep_the_red_lamp_when_the_led_fails() {
-    let board = listening_board();
-    board.borrow_mut().broken = true;
-    let replies = converse(&board, &[say("turn on the red lamp")]);
-    assert_eq!(replies, [Some(closing("Could not turn on the red lamp"))]);
-    assert!(!board.borrow().red);
-}
-
-#[test]
-fn should_leave_the_red_lamp_alone_while_only_looking_it_up() {
+fn should_leave_the_lamps_alone_while_only_looking_them_up() {
     let board = listening_board();
     let replies = converse(&board, &[say("turn on the lamp"), Request::Cancel]);
     assert_eq!(
@@ -152,6 +194,6 @@ fn should_leave_the_red_lamp_alone_while_only_looking_it_up() {
     );
     assert_eq!(replies[1], None);
     let board = board.borrow();
-    assert!(!board.red);
-    assert_eq!(board.red_switches, 0);
+    assert_eq!(board.red.switches, 0);
+    assert_eq!(board.blue.switches, 0);
 }

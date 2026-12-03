@@ -95,7 +95,7 @@ Successful question playback keeps the indicator on and opens a fresh answer
 window without a wake phrase. Failed question playback sends one
 `Request::Cancel` and turns the indicator off. All other playback completions
 turn the indicator off and return to wake detection. Only a successful lamp
-command changes the red LED. While idle, the controller stops listening to
+command changes the red or blue LED. While idle, the controller stops listening to
 speak an elapsed timer with the indicator off, then listens for “smart home”
 again.
 

@@ -1,4 +1,4 @@
-//! The red LED, which is the red lamp.
+//! A lamp on an LED of the board.
 
 use esp_smarthome::command_processor::SwitchError;
 use esp_smarthome::lamps::Power;
@@ -6,20 +6,21 @@ use esp_smarthome_hw::Switch as _;
 use esp_smarthome_hw::esp32s3::Led;
 use log::info;
 
-/// The red lamp.
+/// A lamp driven as an LED.
 #[derive(Debug)]
-pub struct RedLamp {
+pub struct LedLamp {
+    color: &'static str,
     led: Led,
 }
 
-impl RedLamp {
-    /// Drives the red lamp on `led`, which is off.
-    pub const fn new(led: Led) -> Self {
-        Self { led }
+impl LedLamp {
+    /// Drives a lamp on `led`, which is off. The log names it by `color`.
+    pub const fn new(color: &'static str, led: Led) -> Self {
+        Self { color, led }
     }
 }
 
-impl Power for RedLamp {
+impl Power for LedLamp {
     fn set_power(&mut self, on: bool) -> Result<(), SwitchError> {
         let state = if on {
             let Ok(()) = self.led.turn_on();
@@ -28,7 +29,7 @@ impl Power for RedLamp {
             let Ok(()) = self.led.turn_off();
             "off"
         };
-        info!("red LED {state}");
+        info!("{color} LED {state}", color = self.color);
         Ok(())
     }
 }

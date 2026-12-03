@@ -64,8 +64,8 @@ synchronized:
   `agent_model.rs` loads the command model from its partition, and
   `speech_models.rs` maps the Oído models from the `oido_am`
   and `oido_lm` partitions with the one `unsafe` function in
-  `speech_models/flash_map.rs`. `command_processor/red_lamp.rs` drives the red
-  LED as the red lamp. `timer_service.rs` runs the timer service task, which
+  `speech_models/flash_map.rs`. `command_processor/led_lamp.rs` drives the red
+  and blue LEDs as the lamps. `timer_service.rs` runs the timer service task, which
   announces elapsed timers through `VoiceInput`.
 - `crates/esp-smarthome-speech` holds the ESP32-S3 speech runtime shared by
   the controller and microphone demo. Its modules configure the heaps, start

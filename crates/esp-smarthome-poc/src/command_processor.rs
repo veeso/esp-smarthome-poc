@@ -11,20 +11,20 @@ use esp_smarthome::timers::TimerClient;
 use esp_smarthome_hw::esp32s3::Led;
 use log::info;
 
-use self::red_lamp::RedLamp;
+use self::led_lamp::LedLamp;
 use crate::channels::{REPLIES, REQUESTS, TIMER_COMMANDS, TIMER_OUTCOMES};
 
-mod red_lamp;
+mod led_lamp;
 
 /// Answers each request with the reply to speak, if any.
 #[embassy_executor::task]
-pub async fn run(model: Model, red: Led) {
+pub async fn run(model: Model, red: Led, blue: Led) {
     let knowledge = Knowledge::<Action>::new(Embedder::new(model));
     let mut processor = CommandProcessor::new(
         model,
         &knowledge,
         &LAMPS,
-        Lamps::new(RedLamp::new(red)),
+        Lamps::new(LedLamp::new("red", red), LedLamp::new("blue", blue)),
         TimerClient::new(&TIMER_COMMANDS, &TIMER_OUTCOMES),
     )
     .expect("the store uses the same model");

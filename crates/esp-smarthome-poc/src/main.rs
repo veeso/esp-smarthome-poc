@@ -69,6 +69,8 @@ async fn main(spawner: Spawner) -> ! {
     let led = Led::new(peripherals.GPIO11);
     // The red lamp LED, active high. It starts off.
     let red = Led::new(peripherals.GPIO8);
+    // The blue lamp LED, active high. It starts off.
+    let blue = Led::new(peripherals.GPIO13);
     // The microphone and the amplifier share the I2S bus. The amplifier
     // starts shut down, with GPIO12 low.
     let (mic, speaker) = audio(
@@ -92,7 +94,8 @@ async fn main(spawner: Spawner) -> ! {
     let speech = speech_output::Service::new(speaker);
 
     spawner.spawn(voice_input::run(service).expect("the task should be spawned once"));
-    spawner.spawn(command_processor::run(model, red).expect("the task should be spawned once"));
+    spawner
+        .spawn(command_processor::run(model, red, blue).expect("the task should be spawned once"));
     spawner.spawn(speech_output::run(speech).expect("the task should be spawned once"));
     spawner.spawn(timer_service::run(spawner).expect("the task should be spawned once"));
     core::future::pending().await
