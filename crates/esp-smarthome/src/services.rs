@@ -1,4 +1,4 @@
-//! Channel operations shared by the three controller tasks and host tests.
+//! Channel operations shared by the controller tasks and host tests.
 
 use embassy_sync::blocking_mutex::raw::RawMutex;
 use embassy_sync::channel::Channel;
@@ -32,10 +32,10 @@ pub async fn input_step<'a, M: RawMutex>(
 pub async fn process_request<M: RawMutex>(
     requests: &Channel<M, Request, 1>,
     replies: &Channel<M, SpokenReply, 1>,
-    handle: impl FnOnce(Request) -> Option<SpokenReply>,
+    handle: impl AsyncFnOnce(Request) -> Option<SpokenReply>,
 ) {
     let request = requests.receive().await;
-    if let Some(reply) = handle(request) {
+    if let Some(reply) = handle(request).await {
         replies.send(reply).await;
     }
 }

@@ -4,6 +4,7 @@ use esp_agent::{Embedder, Knowledge, Model, TargetCatalog, TargetId, model, targ
 use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
 use esp_smarthome::lamps::{BLUE_LAMP, LAMPS, RED_LAMP};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
+use esp_smarthome::timers::{TimeUnit, TimerCommand, TimerControl, TimerDuration, TimerError};
 
 static POTION: Model = model!("../../models/potion-base-2M");
 
@@ -30,6 +31,24 @@ impl LampSwitch for RecordingLamps {
     }
 }
 
+/// Records every timer request, and fails each one with `failure`, if any.
+#[derive(Debug, Default)]
+struct RecordingTimers {
+    requests: Vec<TimerCommand>,
+    failure: Option<TimerError>,
+}
+
+impl TimerControl for RecordingTimers {
+    async fn execute(&mut self, command: TimerCommand) -> Result<(), TimerError> {
+        self.requests.push(command);
+        self.failure.map_or(Ok(()), Err)
+    }
+}
+
+fn minutes(amount: u8) -> TimerDuration {
+    TimerDuration::new(amount, TimeUnit::Minute).unwrap()
+}
+
 fn knowledge() -> Knowledge<Action> {
     Knowledge::new(Embedder::new(POTION))
 }
@@ -38,14 +57,32 @@ fn processor<'k>(
     knowledge: &'k Knowledge<Action>,
     catalog: &'k TargetCatalog,
     lamps: RecordingLamps,
-) -> CommandProcessor<'k, RecordingLamps> {
-    CommandProcessor::new(POTION, knowledge, catalog, lamps).expect("the store uses potion-base-2M")
+) -> CommandProcessor<'k, RecordingLamps, RecordingTimers> {
+    CommandProcessor::new(
+        POTION,
+        knowledge,
+        catalog,
+        lamps,
+        RecordingTimers::default(),
+    )
+    .expect("the store uses potion-base-2M")
+}
+
+/// A processor over the real lamps, with `timers`.
+fn timer_processor(
+    knowledge: &Knowledge<Action>,
+    timers: RecordingTimers,
+) -> CommandProcessor<'_, RecordingLamps, RecordingTimers> {
+    CommandProcessor::new(POTION, knowledge, &LAMPS, RecordingLamps::default(), timers)
+        .expect("the store uses potion-base-2M")
 }
 
 /// Sends a transcript; every transcript must get exactly one reply.
-fn say(processor: &mut CommandProcessor<'_, RecordingLamps>, text: &str) -> SpokenReply {
-    processor
-        .handle(Request::Transcript(text.into()))
+fn say(
+    processor: &mut CommandProcessor<'_, RecordingLamps, RecordingTimers>,
+    text: &str,
+) -> SpokenReply {
+    embassy_futures::block_on(processor.handle(Request::Transcript(text.into())))
         .expect("every transcript gets one reply")
 }
 
@@ -160,7 +197,10 @@ fn should_cancel_a_question_and_remember_the_last_lamp() {
             say(&mut processor, "turn off the lamp").next,
             Next::AwaitAnswer
         );
-        assert_eq!(processor.handle(cancel), expected);
+        assert_eq!(
+            embassy_futures::block_on(processor.handle(cancel)),
+            expected
+        );
         assert_eq!(say(&mut processor, "blue"), closing("Unknown command"));
         assert_eq!(
             say(&mut processor, "turn it off"),
@@ -181,7 +221,10 @@ fn should_switch_the_last_lamp_after_a_cancel() {
         say(&mut processor, "turn on the red lamp"),
         closing("Red lamp turned on")
     );
-    assert_eq!(processor.handle(Request::Cancel), None);
+    assert_eq!(
+        embassy_futures::block_on(processor.handle(Request::Cancel)),
+        None
+    );
     assert_eq!(
         say(&mut processor, "turn it off"),
         closing("Red lamp turned off")
@@ -237,4 +280,80 @@ fn should_ignore_a_polite_please() {
             (BLUE_LAMP, Action::TurnOn)
         ]
     );
+}
+
+#[test]
+fn should_start_a_timer_from_either_phrasing() {
+    for text in [
+        "Set a timer for five minutes.",
+        "Start a five-minute timer.",
+    ] {
+        let store = knowledge();
+        let mut processor = timer_processor(&store, RecordingTimers::default());
+        assert_eq!(
+            say(&mut processor, text),
+            closing("Five-minute timer started"),
+            "{text}"
+        );
+        assert_eq!(
+            processor.timers().requests,
+            [TimerCommand::Start(minutes(5))],
+            "{text}"
+        );
+        assert!(processor.lamps().switched.is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn should_cancel_a_timer_by_its_duration() {
+    let store = knowledge();
+    let mut processor = timer_processor(&store, RecordingTimers::default());
+    assert_eq!(
+        say(&mut processor, "cancel the five-minute timer"),
+        closing("Five-minute timer cancelled")
+    );
+    assert_eq!(
+        processor.timers().requests,
+        [TimerCommand::Cancel(minutes(5))]
+    );
+}
+
+#[test]
+fn should_say_why_a_timer_request_failed() {
+    for (text, failure, reply) in [
+        (
+            "set a timer for two minutes",
+            TimerError::Full,
+            "Cannot start another timer yet",
+        ),
+        (
+            "cancel the two minute timer",
+            TimerError::NotFound,
+            "No two-minute timer is running",
+        ),
+    ] {
+        let store = knowledge();
+        let timers = RecordingTimers {
+            failure: Some(failure),
+            ..RecordingTimers::default()
+        };
+        let mut processor = timer_processor(&store, timers);
+        assert_eq!(say(&mut processor, text), closing(reply), "{text}");
+    }
+}
+
+#[test]
+fn should_drop_a_pending_question_for_a_timer_command() {
+    let store = knowledge();
+    let mut processor = timer_processor(&store, RecordingTimers::default());
+    assert_eq!(
+        say(&mut processor, "turn on the lamp"),
+        question("Which lamp, the red lamp or the blue lamp?")
+    );
+    assert_eq!(
+        say(&mut processor, "set a timer for five minutes"),
+        closing("Five-minute timer started")
+    );
+    assert_eq!(say(&mut processor, "red"), closing("Unknown command"));
+    assert!(processor.lamps().switched.is_empty());
 }

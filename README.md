@@ -165,10 +165,21 @@ names no lamp, such as “turn on the lamp”, gets a question back: “Which la
 the red lamp or the blue lamp?”. The LED stays on, and you answer without
 saying “smart home”.
 
+Say “set a timer for five minutes” or “start a five-minute timer” to start a
+timer. Use a whole number from 1 to 99 followed by seconds, minutes or hours.
+The transcript can contain the number as words or digits.
+Up to four timers run at once. Say “cancel the five-minute timer” to
+cancel one by its duration, even after part of the time has passed. When a
+timer runs out, the controller says “Your five-minute timer has elapsed” as
+soon as it is idle. A timer that runs out during a conversation is announced
+once the conversation ends. If the announcement queue fills, each expiration
+waiting to enter the queue keeps its timer slot until space opens.
+
 The microphone, wake phrase and transcription work as in the
 [microphone demo](#run-the-microphone-demo). Speech uses the PicoTTS voice of
-the [speaker demo](#run-the-speaker-demo). Commands go to esp-agent with the
-potion-base-2M model.
+the [speaker demo](#run-the-speaker-demo). Timer commands go directly to the
+timer service, which starts a task for each timer and confirms each start or
+cancellation. Other transcripts go to esp-agent with the potion-base-2M model.
 
 Reopen the monitor without flashing with `just monitor`. The log level
 defaults to `info` and is set by `ESP_LOG` in `.cargo/esp-config.toml`.

@@ -60,7 +60,7 @@ impl Controller {
             ready_now(services::process_request(
                 &self.requests,
                 &self.replies,
-                |request| self.processor.handle(request),
+                async |request| self.processor.handle(request),
             ));
             if let Ok(reply) = self.replies.try_peek() {
                 ready_now(services::play_reply(
@@ -292,7 +292,7 @@ fn should_wait_for_playback_before_polling_recognition() {
     ready_now(services::process_request(
         &c.requests,
         &c.replies,
-        |request| c.processor.handle(request),
+        async |request| c.processor.handle(request),
     ));
     let mut input = pin!(services::input_step(
         &mut c.input,

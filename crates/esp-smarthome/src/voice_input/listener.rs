@@ -1,5 +1,8 @@
 //! Sequences the microphone and the green indicator for one conversation step.
 
+use core::fmt;
+
+use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::RawMutex;
 use embassy_sync::channel::Channel;
 
@@ -7,7 +10,9 @@ use super::command_capture::{CaptureOutcome, CommandCapture};
 use super::speech::SpeechEvent;
 use super::wake_detector::{WakeAction, WakeDetector};
 use super::{Event, Listen, VoiceInput};
-use crate::protocol::{PlaybackFinished, Request};
+use crate::protocol::{
+    ANNOUNCEMENT_CAPACITY, Announcement, Next, PlaybackFinished, Request, SpokenReply,
+};
 use crate::services::input_step;
 
 /// The capture and recognition operations used by the voice input task.
@@ -34,14 +39,37 @@ pub trait AudioInput {
     fn transcribe(&mut self) -> &str;
 }
 
-/// Drives one wake, command capture or playback completion.
+/// Where `VoiceInput` takes timer announcements, and where it forwards them to be spoken.
+pub struct Announcements<'a, M: RawMutex> {
+    /// From the timer service.
+    pub incoming: &'a Channel<M, Announcement, ANNOUNCEMENT_CAPACITY>,
+    /// To `SpeechOutput`, shared with `CommandProcessor`.
+    pub replies: &'a Channel<M, SpokenReply, 1>,
+}
+
+impl<M: RawMutex> fmt::Debug for Announcements<'_, M> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Announcements").finish_non_exhaustive()
+    }
+}
+
+/// Drives one wake, command capture, announcement or playback completion.
 ///
 /// The indicator lights when capture starts and turns off when the conversation
 /// ends. The clock gives monotonic milliseconds, sampled after microphone I/O.
+///
+/// While it waits for the wake phrase, an announcement from `announcements`
+/// interrupts the wait: the microphone stops, because it shares one bus with the
+/// speaker, and the announcement goes to `SpeechOutput` as a reply that ends the
+/// conversation. Dropping the wait is safe at any point, because
+/// [`AudioInput::stop`] releases the microphone after a partial start. During a
+/// conversation, announcements stay in the channel until the next wait for the
+/// wake phrase.
 pub async fn listen_step<M: RawMutex>(
     input: &mut VoiceInput,
     requests: &Channel<M, Request, 1>,
     finished: &Channel<M, PlaybackFinished, 1>,
+    announcements: &Announcements<'_, M>,
     audio: &mut impl AudioInput,
     mut indicate: impl FnMut(bool),
     now_ms: impl Fn() -> u64,
@@ -50,8 +78,20 @@ pub async fn listen_step<M: RawMutex>(
     let _ = input_step(input, requests, finished, async || {
         Some(match listen {
             Listen::WakePhrase => {
-                await_wake(audio, now_ms).await;
-                Event::WakeAccepted
+                match select(announcements.incoming.receive(), await_wake(audio, now_ms)).await {
+                    Either::First(announcement) => {
+                        audio.stop();
+                        announcements
+                            .replies
+                            .send(SpokenReply {
+                                text: announcement.text,
+                                next: Next::EndConversation,
+                            })
+                            .await;
+                        Event::Announcement
+                    }
+                    Either::Second(()) => Event::WakeAccepted,
+                }
             }
             Listen::Command => record_command(audio, &mut indicate, now_ms).await,
             Listen::Nothing => unreachable!("input_step waits for playback itself"),

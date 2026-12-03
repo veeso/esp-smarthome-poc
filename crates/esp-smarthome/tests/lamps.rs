@@ -8,6 +8,7 @@ use esp_agent::{Embedder, Knowledge, Model, model};
 use esp_smarthome::command_processor::{Action, CommandProcessor, SwitchError};
 use esp_smarthome::lamps::{LAMPS, Lamps, Power};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
+use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};
 
 static POTION: Model = model!("../../models/potion-base-2M");
 
@@ -37,16 +38,25 @@ impl Power for SimulatedRed {
     }
 }
 
+/// Refuses every timer; lamp scripts start none.
+struct NoTimers;
+
+impl TimerControl for NoTimers {
+    async fn execute(&mut self, _: TimerCommand) -> Result<(), TimerError> {
+        Err(TimerError::Full)
+    }
+}
+
 /// Runs `script` on a fresh processor over `board`, and returns the replies.
 fn converse(board: &Rc<RefCell<Board>>, script: &[Request]) -> Vec<Option<SpokenReply>> {
     let knowledge = Knowledge::<Action>::new(Embedder::new(POTION));
     let lamps = Lamps::new(SimulatedRed(Rc::clone(board)));
-    let mut processor = CommandProcessor::new(POTION, &knowledge, &LAMPS, lamps)
+    let mut processor = CommandProcessor::new(POTION, &knowledge, &LAMPS, lamps, NoTimers)
         .expect("the store uses potion-base-2M");
     script
         .iter()
         .cloned()
-        .map(|request| processor.handle(request))
+        .map(|request| embassy_futures::block_on(processor.handle(request)))
         .collect()
 }
 
