@@ -6,183 +6,140 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-%23FE5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org)
 
-A voice-controlled lamp on the ESP32-S3, written in bare-metal Rust. In the
-planned demo, you say “smart home” to wake the controller. A green LED comes
-on while it listens for your command. Say “turn on the red lamp” and it
-lights up, followed by a spoken confirmation.
-The current firmware listens for “smart home”, logs the next command over USB,
-and speaks a reply. Two lamps respond to spoken commands. A separate
-[microphone demo](#run-the-microphone-demo) transcribes speech on the board,
-and a [speaker demo](#run-the-speaker-demo) speaks built-in phrases.
+Say **“smart home”**, wait for the green LED, then say **“turn on the red
+lamp”**. The red LED lights up and the controller confirms it aloud. The
+ESP32-S3 recognizes English speech, switches lamps, and runs timers on the
+board.
 
-The workspace has these crates:
+[Voice command manual](#voice-command-manual) ·
+[Flash the controller](#flash-the-board) ·
+[Microphone demo](#run-the-microphone-demo) ·
+[Speaker demo](#run-the-speaker-demo)
 
-- `crates/esp-smarthome` is the hardware-independent `no_std` library. It
-  builds for the ESP32-S3 and for Linux x86_64, where its tests run.
-- `crates/esp-smarthome-hw` drives the microphone, speaker amplifier, and LEDs.
-  Its traits and test doubles build on Linux x86_64; its ESP32-S3 drivers build
-  only for the chip.
-- `crates/esp-smarthome-poc` is the ESP32-S3 firmware, which runs the
-  controller services.
-- `crates/esp-smarthome-speech` provides the Oído decoder, capture settings,
-  heaps, and second-core worker shared by both microphone firmwares.
-- `crates/mic-stt-demo` is the ESP32-S3 firmware of the microphone demo.
-- `crates/picotts` contains the `no_std` bindings to the PicoTTS
-  text-to-speech engine. It builds for the ESP32-S3 and for regular computers, where its tests
-  run.
-- `crates/speaker-tts-demo` is the ESP32-S3 firmware of the speaker demo.
+## Voice command manual
 
-Speech recognition uses the [`oido-rs`](https://crates.io/crates/oido-rs) crate,
-a `no_std` Rust port of the Oído speech-to-text engine. Speech synthesis uses
-PicoTTS, a C engine, through `crates/picotts`. Its sources and voices come from
-the [esp-picotts](https://github.com/DiUS/esp-picotts) git submodule in
-`third_party/esp-picotts`.
+### Wake the controller
 
-## Build the first lamp
+1. When the board is ready, say **“smart home”**. The serial monitor shows
+   `listening for "smart home"`.
+2. Wait for the green LED to come on, then say one command from the examples
+   below. Start speaking within 10 seconds. A command can last up to
+   30 seconds.
+3. Listen for the reply. When the green LED goes out, say **“smart home”**
+   again to start a new command. If the controller asks a question, wait
+   until it finishes speaking and answer directly while the green LED stays on.
 
-The controller targets the **Espressif ESP32-S3-DevKitC-1-N32R16V** with
-32 MiB flash and 16 MiB PSRAM. The goal is to transcribe free-form English
-on the board, let esp-agent handle supported lamp requests, and speak the
-result. Start with the [parts list](docs/hardware.md), then follow the
-[wiring diagram and pin map](docs/wiring.md). The
-[32 MiB speech budget](docs/speech.md) covers the on-device models.
+### Switch a lamp
 
-- [Microphone capture][mic] listens for “smart home” while idle, using the
-  same [speech recognition][stt] that transcribes the command afterwards.
-- The [esp-agent catalog][catalog] names the lamp. A [conversation turn][turn]
-  resolves the user's command and calls the [device interface][device].
-- The [LED driver][led] switches the lamp. [Speech synthesis][tts] turns the
-  outcome into a reply for [speaker playback][speaker].
+| Say                    | What happens                                            |
+| ---------------------- | ------------------------------------------------------- |
+| Turn on the red lamp   | The red LED lights up.                                  |
+| Turn the red lamp off  | The red LED goes out.                                   |
+| Turn on the blue lamp  | The controller says "Blue lamp turned on".              |
+| Turn off the blue lamp | The controller says "Blue lamp turned off".             |
+| Turn it off            | Switches off the last lamp you successfully controlled. |
 
-See [Contributing](CONTRIBUTING.md) to work on a module.
+The red lamp is the wired red LED. The blue lamp is simulated, so you only
+hear a confirmation. You can put “on” or “off” before or after either lamp
+name, as in “turn on the red lamp” or “turn the red lamp on”. You can add
+“please” at the beginning or end.
 
-## Use speaker playback in firmware
+To try a follow-up, turn on the red lamp, wait for the confirmation, say
+“smart home” again, then say “turn it off”. If the controller has no previous
+lamp to refer to, it asks you to repeat the full command with a lamp name.
 
-Before calling `Speaker::play` on the ESP32-S3, link and initialize an Embassy
-time driver so the DMA waits can time out. For example, enable the `embassy`
-feature of `esp-rtos` and call `esp_rtos::start` as shown in the
-[microphone demo startup](crates/mic-stt-demo/src/firmware.rs).
-With the default `esp-rtos` timer queue, call `Speaker::play` from an Embassy
-task. If you use a different executor, use a time driver and timer queue
-compatible with it; the default queue panics when a playback timeout tries to
-register a non-Embassy waker.
+### Answer a follow-up question
+
+1. Say “turn on the lamp” after waking the controller.
+2. It asks “Which lamp, the red lamp or the blue lamp?”
+3. Say “red” or “the blue one” after the question finishes. To end the
+   conversation, say “cancel” or “never mind”.
+
+If you name an unknown lamp, wait for the reply, then repeat the full
+command with “red lamp” or “blue lamp”.
+
+### Set or cancel a timer
+
+| Say                            | What happens                         |
+| ------------------------------ | ------------------------------------ |
+| Set a timer for thirty seconds | Starts a 30-second timer.            |
+| Start a five-minute timer      | Starts a five-minute timer.          |
+| Cancel the five-minute timer   | Cancels a running five-minute timer. |
+| Stop the two-minute timer      | Cancels a running two-minute timer.  |
+
+Use one whole number from 1 to 99 and one unit (seconds, minutes, or hours).
+The controller can run up to four timers at once and confirms each start or
+cancellation aloud. To cancel a timer, give its original duration. If several
+timers started with that duration, the oldest one is cancelled first.
+
+When a timer finishes, the controller announces it aloud, for example
+“Your five-minute timer has elapsed”. If you're in a conversation, the
+announcement waits until the conversation ends.
+
+### If a command doesn't work
+
+- **Green LED stays off.** Wait for the board to finish speaking, then try
+  “smart home” again a little more slowly.
+- **The controller says “Unknown command”.** Wake it again and try a short
+  phrase from the tables. In the serial monitor, check the `transcript:`
+  line to see what the board heard.
+
+## Flash the board
+
+Use an **Espressif ESP32-S3-DevKitC-1-N32R16V** with 32 MiB flash and
+16 MiB PSRAM. You’ll need an INMP441 microphone, a MAX98357A amplifier
+and speaker, and the red and green LEDs. See the [parts list](docs/hardware.md)
+and [wiring diagram](docs/wiring.md).
+
+After installing the tools, connect the wired board over USB and run the
+following from the repository root. [Tool setup](#install-the-tools)
+
+```sh
+. "$HOME/export-esp.sh"
+just run
+```
+
+`just run` downloads the models, writes them to flash, flashes the firmware,
+and opens the serial monitor. When the monitor says
+`listening for "smart home"`, try the [voice commands](#voice-command-manual).
+
+Reopen the serial monitor without flashing with `just monitor`. To change the
+default `info` log level, set `ESP_LOG` in `.cargo/esp-config.toml`.
 
 ## Install the tools
 
-Clone the repository together with its PicoTTS submodule:
+Have Rust and Cargo installed, along with a C compiler, `just`, `curl`, and
+`shasum`. Clone the repository with its PicoTTS submodule.
 
 ```sh
 git clone --recurse-submodules https://github.com/veeso/esp-smarthome-poc.git
+cd esp-smarthome-poc
 ```
 
-In an existing clone, fetch the submodule instead:
+For an existing clone, fetch the submodule with `git submodule update --init`.
 
-```sh
-git submodule update --init
-```
-
-Install the Espressif toolchain, the flashing tool, and the standard Rust
-toolchain used on regular computers:
+Install the ESP toolchain, the USB flashing tool, and the command model
+packer.
 
 ```sh
 cargo install espup espflash --locked
 espup install --toolchain-version 1.97.0.0
+cargo install --locked esp-agent-pack --version 0.4.0
+```
+
+Load the ESP environment in each shell before building or flashing firmware.
+
+```sh
+. "$HOME/export-esp.sh"
+```
+
+For host builds, tests, and formatting, also install the standard and nightly
+toolchains.
+
+```sh
 rustup toolchain install 1.97 --component clippy,llvm-tools-preview
 rustup toolchain install nightly --profile minimal --component rustfmt
 ```
-
-On Unix, load the Espressif environment in every shell that builds the
-firmware:
-
-```sh
-. $HOME/export-esp.sh
-```
-
-Local recipes also use these tools:
-
-- [just](https://just.systems) for task execution.
-- [cargo-nextest](https://nexte.st) for running tests.
-- [dprint](https://dprint.dev) 0.56.1 for formatting.
-- [cargo-deny](https://embarkstudios.github.io/cargo-deny/) for dependency
-  policy.
-- [TruffleHog](https://github.com/trufflesecurity/trufflehog) for secret
-  scanning.
-- [git-cliff](https://git-cliff.org) for changelog generation.
-- [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) for coverage.
-- [zizmor](https://docs.zizmor.sh) for GitHub Actions auditing.
-- [shellcheck](https://www.shellcheck.net) for hook validation.
-- curl and shasum to download the speech models.
-- A C compiler for your computer, which builds PicoTTS for the tests.
-
-## Flash the board
-
-Connect an ESP32-S3 over USB, with the microphone, the amplifier and speaker,
-and the green and red LEDs of the [wiring diagram](docs/wiring.md). The
-controller runs on the ESP32-S3-DevKitC-1-N32R16V only. Fetch the PicoTTS
-submodule and install `esp-agent-pack` with
-`cargo install --locked esp-agent-pack --version 0.4.0`. Then flash the
-board and open the serial monitor:
-
-```sh
-. $HOME/export-esp.sh
-git submodule update --init
-just run
-```
-
-The speech models and the potion-base-2M model make up most of the data the
-controller needs, so they live in their own flash partitions and not in the
-firmware image. `just run` downloads the Oído models, writes them to the
-`oido_am` and `oido_lm` partitions, packs the potion-base-2M model with
-`esp-agent-pack`, writes it to the `model` partition, and then flashes the
-firmware with the controller partition table. The firmware maps the Oído
-partitions in place and reads them like memory. `just flash_oido_models`
-rewrites only the speech models, and `just flash_agent_model` rewrites only
-the command model.
-
-| Partition | Offset      | Size   | Contents                    |
-| --------- | ----------- | ------ | --------------------------- |
-| nvs       | `0x9000`    | 24 KiB | Non-volatile storage        |
-| phy_init  | `0xF000`    | 4 KiB  | Radio calibration data      |
-| factory   | `0x10000`   | ~4 MiB | The controller firmware     |
-| oido_am   | `0x400000`  | 6 MiB  | Oído acoustic model         |
-| oido_lm   | `0xA00000`  | 2 MiB  | Oído language model         |
-| model     | `0x1000000` | 8 MiB  | Packed potion-base-2M model |
-
-Then talk to it:
-
-1. Wait for `listening for "smart home"`, and say “smart home”.
-2. Wait for the green LED to come on, and say a command, such as “turn on the
-   red lamp”. It has to start within 10 s and may last up to 30 s.
-3. The log shows the transcript and the `request:` line of the command
-   processor, then the speaker reads the reply aloud. The LED goes out once
-   the reply has played and the amplifier has shut down, and the next command
-   needs a fresh “smart home”.
-
-The controller knows two lamps. The red lamp is the red LED, which is
-independent of the green indicator. The blue lamp has no hardware yet, so
-switching it changes nothing on the board and reports success. A command that
-names no lamp, such as “turn on the lamp”, gets a question back: “Which lamp,
-the red lamp or the blue lamp?”. The LED stays on, and you answer without
-saying “smart home”.
-
-Say “set a timer for five minutes” or “start a five-minute timer” to start a
-timer. Use a whole number from 1 to 99 followed by seconds, minutes or hours.
-The transcript can contain the number as words or digits.
-Up to four timers run at once. Say “cancel the five-minute timer” to
-cancel one by its duration, even after part of the time has passed. When a
-timer runs out, the controller says “Your five-minute timer has elapsed” as
-soon as it is idle. A timer that runs out during a conversation is announced
-once the conversation ends. If the announcement queue fills, each expiration
-waiting to enter the queue keeps its timer slot until space opens.
-
-The microphone, wake phrase and transcription work as in the
-[microphone demo](#run-the-microphone-demo). Speech uses the PicoTTS voice of
-the [speaker demo](#run-the-speaker-demo). Timer commands go directly to the
-timer service, which starts a task for each timer and confirms each start or
-cancellation. Other transcripts go to esp-agent with the potion-base-2M model.
-
-Reopen the monitor without flashing with `just monitor`. The log level
-defaults to `info` and is set by `ESP_LOG` in `.cargo/esp-config.toml`.
 
 ## Run the microphone demo
 
@@ -209,9 +166,9 @@ Flash the board you have and open the serial monitor. The recipe downloads the
 speech models, which the demo embeds in its firmware:
 
 ```sh
-. $HOME/export-esp.sh
-just run_mic_demo n16r8
-just run_mic_demo n32r16v
+. "$HOME/export-esp.sh"
+just run_mic_demo n16r8 # for the N16R8
+# just run_mic_demo n32r16v # for the N32R16V
 ```
 
 Then talk to it:
@@ -320,10 +277,10 @@ Flash the board you have and open the serial monitor. The speaker demo needs
 the PicoTTS submodule, but no speech models:
 
 ```sh
-. $HOME/export-esp.sh
+. "$HOME/export-esp.sh"
 git submodule update --init
-just run_speaker_demo n16r8
-just run_speaker_demo n32r16v
+just run_speaker_demo n16r8 # for the N16R8
+# just run_speaker_demo n32r16v # for the N32R16V
 ```
 
 The log should read like this, with the sizes and timings left out:
@@ -348,7 +305,73 @@ The PicoTTS engine and its voices are licensed under the
 the PicoTTS sources. The demo firmware contains the engine and the US English
 voice.
 
+## How the controller works
+
+The controller uses Oído to transcribe speech and PicoTTS to speak the
+reply. Lamp commands go through esp-agent with the potion-base-2M model.
+Timer commands go directly to the timer service.
+
+The controller keeps the Oído acoustic and language models in the
+`oido_am` and `oido_lm` flash partitions and reads them in place. The
+`model` partition holds the packed potion-base-2M model. Use
+`just flash_oido_models` to refresh the speech models or
+`just flash_agent_model` to refresh the command model. See the
+[controller partition table](crates/esp-smarthome-poc/partitions.csv) and
+[on-device speech budget](docs/speech.md).
+
+The workspace has these crates:
+
+- `crates/esp-smarthome` is the hardware-independent `no_std` library. It
+  builds for the ESP32-S3 and for Linux x86_64, where its tests run.
+- `crates/esp-smarthome-hw` drives the microphone, speaker amplifier, and LEDs.
+  Its traits and test doubles build on Linux x86_64; its ESP32-S3 drivers build
+  only for the chip.
+- `crates/esp-smarthome-poc` is the ESP32-S3 firmware, which runs the
+  controller services.
+- `crates/esp-smarthome-speech` provides the Oído decoder, capture settings,
+  heaps, and second-core worker shared by both microphone firmwares.
+- `crates/mic-stt-demo` is the ESP32-S3 firmware of the microphone demo.
+- `crates/picotts` contains the `no_std` bindings to the PicoTTS
+  text-to-speech engine. It builds for the ESP32-S3 and for regular computers,
+  where its tests run.
+- `crates/speaker-tts-demo` is the ESP32-S3 firmware of the speaker demo.
+
+Speech recognition uses the [`oido-rs`](https://crates.io/crates/oido-rs) crate,
+a `no_std` Rust port of the Oído speech-to-text engine. Speech synthesis uses
+PicoTTS, a C engine, through `crates/picotts`. Its sources and voices come from
+the [esp-picotts](https://github.com/DiUS/esp-picotts) git submodule in
+`third_party/esp-picotts`.
+
+## Use speaker playback in firmware
+
+Before calling `Speaker::play` on the ESP32-S3, link and initialize an Embassy
+time driver so the DMA waits can time out. For example, enable the `embassy`
+feature of `esp-rtos` and call `esp_rtos::start` as shown in the
+[microphone demo startup](crates/mic-stt-demo/src/firmware.rs).
+With the default `esp-rtos` timer queue, call `Speaker::play` from an Embassy
+task. If you use a different executor, use a time driver and timer queue
+compatible with it; the default queue panics when a playback timeout tries to
+register a non-Embassy waker.
+
 ## Run common tasks
+
+See [Contributing](CONTRIBUTING.md) to work on a module.
+
+Development recipes also use these tools:
+
+- [just](https://just.systems) for task execution.
+- [cargo-nextest](https://nexte.st) for running tests.
+- [dprint](https://dprint.dev) 0.56.1 for formatting.
+- [cargo-deny](https://embarkstudios.github.io/cargo-deny/) for dependency
+  policy.
+- [TruffleHog](https://github.com/trufflesecurity/trufflehog) for secret
+  scanning.
+- [git-cliff](https://git-cliff.org) for changelog generation.
+- [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) for coverage.
+- [zizmor](https://docs.zizmor.sh) for GitHub Actions auditing.
+- [shellcheck](https://www.shellcheck.net) for hook validation.
+- curl and shasum to download the speech models.
+- A C compiler for your computer, which builds PicoTTS for the tests.
 
 Every build of the whole workspace compiles PicoTTS, so fetch its submodule
 first with `git submodule update --init`.
@@ -445,20 +468,11 @@ This repository is licensed under the [MIT License](LICENSE), except for
 The controller firmware and the microphone demo link
 [`oido-rs`](https://crates.io/crates/oido-rs), which is licensed under the
 [GNU GPL version 3](https://www.gnu.org/licenses/gpl-3.0.html), so both
-firmwares as you flash or distribute them are too. Both embed the speech
-models, which are licensed under CC BY-NC-SA 4.0 with Lokutor's terms of use,
+firmwares as you flash or distribute them are too. The Oído speech models
+are licensed separately under CC BY-NC-SA 4.0 with Lokutor's terms of use,
 which exclude commercial use without a written license. See
 [Run the microphone demo](#run-the-microphone-demo).
 
 The controller firmware and the speaker demo firmware contain the PicoTTS engine
 and voice from the `third_party/esp-picotts` submodule, which are licensed under
 the Apache License 2.0. See [Run the speaker demo](#run-the-speaker-demo).
-
-[mic]: https://github.com/veeso/esp-smarthome-poc/issues/2
-[speaker]: https://github.com/veeso/esp-smarthome-poc/issues/3
-[stt]: https://github.com/veeso/esp-smarthome-poc/issues/4
-[tts]: https://github.com/veeso/esp-smarthome-poc/issues/5
-[device]: https://github.com/veeso/esp-smarthome-poc/issues/6
-[led]: https://github.com/veeso/esp-smarthome-poc/issues/7
-[catalog]: https://github.com/veeso/esp-smarthome-poc/issues/8
-[turn]: https://github.com/veeso/esp-smarthome-poc/issues/21
