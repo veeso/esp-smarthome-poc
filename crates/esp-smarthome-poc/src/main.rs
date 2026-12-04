@@ -1,9 +1,9 @@
 //! ESP32-S3 firmware of the smart home proof of concept.
 //!
 //! `VoiceInput` uses the microphone, Oído and the green LED. `SpeechOutput`
-//! speaks with PicoTTS through the amplifier. `CommandProcessor` sends timer
-//! commands to the timer service and routes other transcripts to esp-agent with
-//! potion-base-2M to control the lamps. The timer service starts one task per
+//! speaks with PicoTTS through the amplifier. `CommandProcessor` sends every
+//! transcript to esp-agent with potion-base-2M, to control the lamps and to read
+//! timer commands for the timer service. The timer service starts one task per
 //! timer and sends each expiration to `VoiceInput`, which requests playback
 //! while it waits for the wake phrase. After initializing PSRAM,
 //! boot loads the command model from `model` and maps the `oido_am` and

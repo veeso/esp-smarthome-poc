@@ -3,6 +3,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::str::FromStr;
 
 use crate::protocol::Announcement;
 
@@ -28,6 +29,15 @@ const TEENS: [&str; 10] = [
 /// The number words for the tens from twenty to ninety.
 const TENS: [&str; 8] = [
     "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+
+/// The unit words, in the singular and in the plural.
+const UNIT_WORDS: [&str; 6] = ["second", "seconds", "minute", "minutes", "hour", "hours"];
+
+/// Number words that mark an unsupported duration, even when it contains a valid amount.
+const UNSUPPORTED_AMOUNTS: &[&str] = &[
+    "zero", "point", "minus", "negative", "plus", "positive", "half", "quarter", "hundred",
+    "thousand",
 ];
 
 /// The unit of a timer duration.
@@ -126,12 +136,46 @@ impl TimerDuration {
     }
 
     /// Reads a duration from words that are already split.
-    pub(super) fn from_words(words: &[&str]) -> Option<Self> {
+    fn from_words(words: &[&str]) -> Option<Self> {
         let [amount @ .., unit] = words else {
             return None;
         };
         let amount = read_amount(amount)?;
         Self::new(amount, TimeUnit::from_word(unit)?)
+    }
+
+    /// Visits every word that a spoken duration is made of.
+    ///
+    /// esp-agent corrects misheard words toward them.
+    pub(crate) fn visit_words(visit: &mut dyn FnMut(&str)) {
+        ONES.iter()
+            .chain(&TEENS)
+            .chain(&TENS)
+            .chain(&UNIT_WORDS)
+            .for_each(|word| visit(word));
+    }
+
+    /// Checks the entire amount when esp-agent has extracted a shorter field.
+    ///
+    /// For example, “zero point five minutes” contains the valid field “five
+    /// minutes”. Parse all words from the first to the last amount word together.
+    pub(crate) fn is_whole_amount_of(self, line: &str, transcript: &str) -> bool {
+        // Word correction can drop the sign on a spelled-out amount.
+        if line != transcript && !valid_amount_punctuation(transcript) {
+            return false;
+        }
+        let Some(words) = split_words(line) else {
+            return false;
+        };
+        let mut amounts = words
+            .iter()
+            .enumerate()
+            .filter(|(_, word)| is_amount_word(word));
+        let Some((first, _)) = amounts.next() else {
+            return self.amount == 1;
+        };
+        let last = amounts.next_back().map_or(first, |(last, _)| last);
+        read_amount(&words[first..=last]) == Some(self.amount)
     }
 
     /// Returns the length of the timer in milliseconds.
@@ -167,8 +211,37 @@ impl TimerDuration {
     }
 }
 
+impl FromStr for TimerDuration {
+    type Err = ();
+
+    /// Reads a duration as [`TimerDuration::parse`] does.
+    fn from_str(words: &str) -> Result<Self, Self::Err> {
+        Self::parse(words).ok_or(())
+    }
+}
+
+/// Returns whether `word` says how many units a duration has.
+fn is_amount_word(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_digit())
+        || word
+            .get(word.len().saturating_sub("illion".len())..)
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case("illion"))
+        || [&ONES[..], &TEENS, &TENS, UNSUPPORTED_AMOUNTS]
+            .iter()
+            .any(|names| position(names, word).is_some())
+}
+
 /// Splits the transcript without turning a signed or fractional number into an integer.
-pub(super) fn split_words(text: &str) -> Option<Vec<&str>> {
+fn split_words(text: &str) -> Option<Vec<&str>> {
+    valid_amount_punctuation(text).then(|| {
+        text.split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect()
+    })
+}
+
+/// Checks the punctuation that distinguishes signed or fractional amounts.
+fn valid_amount_punctuation(text: &str) -> bool {
     let mut characters = text.chars().peekable();
     let mut previous = ' ';
     while let Some(character) = characters.next() {
@@ -181,15 +254,11 @@ pub(super) fn split_words(text: &str) -> Option<Vec<&str>> {
             other => other.is_numeric() && !other.is_ascii_digit(),
         };
         if invalid {
-            return None;
+            return false;
         }
         previous = character;
     }
-    Some(
-        text.split(|c: char| !c.is_ascii_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .collect(),
-    )
+    true
 }
 
 /// Returns the position of `word` in `names`, ignoring case.

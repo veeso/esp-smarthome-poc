@@ -617,9 +617,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "esp-agent"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e56848f22a2ce5d112bda9ffd0f713a775a407cfb48ae99dd5115073a8681106"
+checksum = "28e4f24d59699b4b486aae283804cb5e909041322cacf5c64b5d5f1ceb243d16"
 dependencies = [
  "esp-agent-macros",
  "esp-agent-patterns",
@@ -630,9 +630,9 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-macros"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df79f035b303947d0ce0fd19737e8cbf74ed27b5a70839776b2b4a79fb25fa2e"
+checksum = "c5652348dc6c618b6ce87386aae86cb8d162a7a0b315a4ede83d7cba022c02bd"
 dependencies = [
  "esp-agent-pack",
  "esp-agent-patterns",
@@ -644,9 +644,9 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-pack"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3997582adada6331904711d67dd1089d222016f1d68945a34b5f1c9951457dc2"
+checksum = "d0d5dff0a541b83da2fc3a62c619c41971df9bbee073b55cfcf6e64f9899b1c4"
 dependencies = [
  "serde",
  "serde_json",
@@ -654,9 +654,9 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-patterns"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ddb6cd3547be7be5110eca468d1ecda45f31c17b8c1f5cb9edc27bae915dce1"
+checksum = "18c3dd7ee84911e4a4dbd66047a2720097a5436b7544724a0dda251377acee1c"
 
 [[package]]
 name = "esp-alloc"

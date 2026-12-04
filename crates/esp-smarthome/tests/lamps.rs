@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use esp_agent::{Embedder, Knowledge, Model, model};
-use esp_smarthome::command_processor::{Action, CommandProcessor, SwitchError};
+use esp_smarthome::command_processor::{CommandProcessor, SwitchError, VoiceCommand};
 use esp_smarthome::lamps::{LAMPS, Lamps, Power};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
 use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};
@@ -80,7 +80,7 @@ impl TimerControl for NoTimers {
 
 /// Runs `script` on a fresh processor over `board`, and returns the replies.
 fn converse(board: &Rc<RefCell<Board>>, script: &[Request]) -> Vec<Option<SpokenReply>> {
-    let knowledge = Knowledge::<Action>::new(Embedder::new(POTION));
+    let knowledge = Knowledge::<VoiceCommand>::new(Embedder::new(POTION));
     let lamps = Lamps::new(
         SimulatedLamp::new(board, Color::Red),
         SimulatedLamp::new(board, Color::Blue),

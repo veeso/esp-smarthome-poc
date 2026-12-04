@@ -1,10 +1,12 @@
 //! The `CommandProcessor` task.
 //!
-//! It sends timer requests to the timer service and speaks its acknowledged outcome.
-//! Other transcripts go to esp-agent with the potion-base-2M model for lamp control.
+//! Every transcript goes to esp-agent with the potion-base-2M model. A timer request
+//! goes on to the timer service, and the task speaks its acknowledged outcome.
+
+use alloc::boxed::Box;
 
 use esp_agent::{Embedder, Knowledge, Model};
-use esp_smarthome::command_processor::{Action, CommandProcessor};
+use esp_smarthome::command_processor::{CommandProcessor, VoiceCommand};
 use esp_smarthome::lamps::{LAMPS, Lamps};
 use esp_smarthome::services::process_request;
 use esp_smarthome::timers::TimerClient;
@@ -19,7 +21,7 @@ mod led_lamp;
 /// Answers each request with the reply to speak, if any.
 #[embassy_executor::task]
 pub async fn run(model: Model, red: Led, blue: Led) {
-    let knowledge = Knowledge::<Action>::new(Embedder::new(model));
+    let knowledge = Knowledge::<VoiceCommand>::new(Embedder::new(model));
     let mut processor = CommandProcessor::new(
         model,
         &knowledge,
@@ -31,7 +33,7 @@ pub async fn run(model: Model, red: Led, blue: Led) {
     loop {
         process_request(&REQUESTS, &REPLIES, async |request| {
             info!("request: {request:?}");
-            processor.handle(request).await
+            Box::pin(processor.handle(request)).await
         })
         .await;
     }

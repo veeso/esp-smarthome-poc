@@ -68,9 +68,11 @@ command with “red lamp” or “blue lamp”.
 | Stop the two-minute timer      | Cancels a running two-minute timer.  |
 
 Use one whole number from 1 to 99 and one unit (seconds, minutes, or hours).
-The controller can run up to four timers at once and confirms each start or
-cancellation aloud. To cancel a timer, give its original duration. If several
-timers started with that duration, the oldest one is cancelled first.
+The controller corrects small recognition mistakes, so “set a timer for fife
+minuets” still starts a five-minute timer. It can run up to four timers at once
+and confirms each start or cancellation aloud, saying which timer it started or
+cancelled. To cancel a timer, give its original duration. If several timers
+started with that duration, the oldest one is cancelled first.
 
 When a timer finishes, the controller announces it aloud, for example
 “Your five-minute timer has elapsed”. If you're in a conversation, the
@@ -124,7 +126,7 @@ packer.
 ```sh
 cargo install espup espflash --locked
 espup install --toolchain-version 1.97.0.0
-cargo install --locked esp-agent-pack --version 0.4.0
+cargo install --locked esp-agent-pack --version 0.5.0
 ```
 
 Load the ESP environment in each shell before building or flashing firmware.
@@ -308,8 +310,8 @@ voice.
 ## How the controller works
 
 The controller uses Oído to transcribe speech and PicoTTS to speak the
-reply. Lamp commands go through esp-agent with the potion-base-2M model.
-Timer commands go directly to the timer service.
+reply. Lamp and timer commands both go through esp-agent with the
+potion-base-2M model, and a timer command then goes on to the timer service.
 
 The controller keeps the Oído acoustic and language models in the
 `oido_am` and `oido_lm` flash partitions and reads them in place. The

@@ -12,30 +12,42 @@ use crate::timers::{TimerCommand, TimerError};
 /// What a lamp is called when the catalog does not name its id.
 const UNNAMED_LAMP: &str = "lamp";
 
-/// Words `outcome` as the one reply to its transcript.
+/// What a turn leaves to do.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Answer {
+    /// Speak this reply.
+    Speak(SpokenReply),
+    /// Run this timer request, then word its result with [`timer`].
+    Timer(TimerCommand),
+}
+
+/// Words `outcome` as the one reply to its transcript, or hands back its timer request.
 ///
 /// `missing` is the target name that the turn did not find in `catalog`.
 pub(super) fn reply(
     outcome: &TurnOutcome<Switched, Failure>,
     missing: Option<&str>,
     catalog: &TargetCatalog,
-) -> SpokenReply {
+) -> Answer {
     let (text, next) = match outcome {
         TurnOutcome::Executed(done) => (executed(done, catalog), Next::EndConversation),
-        TurnOutcome::Failed(failure) => (
+        TurnOutcome::Failed(Failure::Timer(command)) => return Answer::Timer(*command),
+        TurnOutcome::Failed(Failure::Lamp { action, lamp }) => (
             format!(
                 "Could not turn {state} the {name}",
-                state = failure.action.state(),
-                name = lamp_name(failure.lamp, catalog)
+                state = action.state(),
+                name = lamp_name(*lamp, catalog)
             ),
             Next::EndConversation,
         ),
         TurnOutcome::Clarify(choices) => (question(choices, catalog), Next::AwaitAnswer),
         TurnOutcome::NeedTarget => (need_target(missing), Next::AwaitAnswer),
-        TurnOutcome::Unrecognized => ("Unknown command".into(), Next::EndConversation),
+        TurnOutcome::Unrecognized | TurnOutcome::Failed(Failure::UnsupportedTimer) => {
+            ("Unknown command".into(), Next::EndConversation)
+        }
         TurnOutcome::Cancelled => ("Cancelled".into(), Next::EndConversation),
     };
-    SpokenReply { text, next }
+    Answer::Speak(SpokenReply { text, next })
 }
 
 /// Words the `result` of a timer `command`, which always ends the conversation.
@@ -124,10 +136,10 @@ mod tests {
 
     use esp_agent::{TargetCatalog, TurnOutcome, targets};
 
-    use super::reply;
+    use super::{Answer, reply};
     use crate::command_processor::Action;
     use crate::command_processor::handler::Switched;
-    use crate::protocol::Next;
+    use crate::protocol::{Next, SpokenReply};
 
     static THREE_LAMPS: TargetCatalog = targets! {
         device Red = 1, "red lamp" {}
@@ -135,9 +147,21 @@ mod tests {
         device Desk = 3, "desk lamp" {}
     };
 
+    /// Returns the reply that `answer` speaks.
+    fn spoken(answer: Answer) -> SpokenReply {
+        match answer {
+            Answer::Speak(reply) => reply,
+            Answer::Timer(command) => panic!("expected a spoken reply, got {command:?}"),
+        }
+    }
+
     #[test]
     fn should_list_every_lamp_in_order() {
-        let question = reply(&TurnOutcome::Clarify(vec![1, 2, 3]), None, &THREE_LAMPS);
+        let question = spoken(reply(
+            &TurnOutcome::Clarify(vec![1, 2, 3]),
+            None,
+            &THREE_LAMPS,
+        ));
         assert_eq!(
             question.text,
             "Which lamp, the red lamp, the blue lamp or the desk lamp?"
@@ -148,7 +172,7 @@ mod tests {
             action: Action::TurnOff,
             lamps: vec![1, 2],
         };
-        let done = reply(&TurnOutcome::Executed(switched), None, &THREE_LAMPS);
+        let done = spoken(reply(&TurnOutcome::Executed(switched), None, &THREE_LAMPS));
         assert_eq!(done.text, "Red lamp and blue lamp turned off");
         assert_eq!(done.next, Next::EndConversation);
     }
