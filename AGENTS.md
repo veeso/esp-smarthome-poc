@@ -27,6 +27,10 @@ synchronized:
 
 ## Working rules
 
+- Every voice command must go through esp-agent. Speech recognition mishears
+  words, so never match a transcript with a handwritten parser before, after, or
+  instead of the esp-agent turn. Add new commands to the `VoiceCommand`
+  vocabulary.
 - Read the relevant source, documentation, configuration, and tests before
   making changes.
 - Keep changes scoped to the requested task and preserve unrelated user work.
@@ -51,12 +55,12 @@ synchronized:
   controller maps flash partitions into the data bus.
 - `crates/esp-smarthome/src/lamps.rs` holds the catalog of the red and blue
   lamps and the switch that drives them.
-- `crates/esp-smarthome/src/command_processor.rs` handles timer commands, and
-  runs one esp-agent turn per other transcript and words the reply. Its
-  submodules hold the command vocabulary, the turn handler, and the reply
-  templates.
+- `crates/esp-smarthome/src/command_processor.rs` runs one esp-agent turn per
+  transcript, for lamps and timers, and words the reply. Its submodules hold the
+  command vocabulary, the targets, the turn handler, and the reply templates.
 - `crates/esp-smarthome/src/timers.rs` defines timer controls. Its submodules
-  parse spoken durations and commands and run the timer service.
+  parse spoken durations and run the timer service, and no longer parse
+  commands.
 - `crates/esp-smarthome-poc/src/main.rs` is the firmware entry point.
   `voice_input.rs` connects the indicator and listener under `voice_input/`
   to the library's capture and playback sequencing. `partition.rs` reads the
@@ -185,7 +189,7 @@ The local recipes expect:
 - The standard Rust toolchain 1.97 with `clippy` and `llvm-tools-preview`.
 - espflash.
 - just.
-- esp-agent-pack 0.4 for the chip builds and for flashing the controller.
+- esp-agent-pack 0.5 for the chip builds and for flashing the controller.
 - curl and shasum for `just download_oido_assets` and
   `just download_agent_model`.
 - A C compiler for the computer, which builds PicoTTS for the computer targets.

@@ -1,37 +1,50 @@
 //! Interprets lamp and timer commands and answers each transcript with one reply.
 //!
-//! A timer command is read before the esp-agent turn, and changes the timers through
-//! [`TimerControl`]. Every other transcript goes to esp-agent as a lamp command.
+//! Every transcript goes to one esp-agent turn, so that a misheard word is corrected
+//! toward the vocabulary. A turn that asks for a timer is handed back, and then changes
+//! the timers through [`TimerControl`].
 
-use core::fmt;
+use core::{fmt, hint};
 
-use esp_agent::{Agent, AgentError, Knowledge, Model, TargetCatalog, TargetId};
+use esp_agent::{Agent, AgentError, Knowledge, Model, TargetCatalog, TargetId, TurnOutcome};
 
 use self::handler::Turn;
+use self::reply::Answer;
 use crate::protocol::{Request, SpokenReply};
-use crate::timers::{TimerCommand, TimerControl};
+use crate::timers::TimerControl;
 
 mod action;
 mod handler;
 mod reply;
+mod targets;
 
 #[doc(inline)]
-pub use action::Action;
+pub use action::{Action, VoiceCommand};
 
 /// The most lamps the agent offers in one question and remembers for “it”.
 pub const MEMORY: usize = 4;
+
+/// The lowest similarity at which esp-agent accepts a transcript as a command.
+///
+/// It was measured with potion-base-2M. At 0.25 “dim the red lamp” turns the lamp
+/// off, and at 0.45 “switch on the red lamp” fails.
+const MIN_SIMILARITY: f32 = 0.35;
 
 /// Understands lamp and timer commands and answers each transcript with one reply.
 ///
 /// An ambiguous lamp command is answered with a question, and the next transcript
 /// can pick the lamp. “it” refers to the last lamp that switched. A timer command
 /// starts or cancels a timer, and drops a pending question.
+///
+/// Esp-agent interprets every transcript, timer commands included.
 #[derive(Debug)]
 pub struct CommandProcessor<'k, S, T> {
-    agent: Agent<'k, Action>,
+    agent: Agent<'k, VoiceCommand>,
     catalog: &'k TargetCatalog,
     lamps: S,
     timers: T,
+    /// Whether the last reply was a question that the next transcript can answer.
+    awaiting_answer: bool,
 }
 
 impl<'k, S, T> CommandProcessor<'k, S, T>
@@ -51,7 +64,9 @@ where
     ///
     /// ```
     /// use esp_agent::{Embedder, Knowledge, Model, TargetCatalog, TargetId, model, targets};
-    /// use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
+    /// use esp_smarthome::command_processor::{
+    ///     Action, CommandProcessor, LampSwitch, SwitchError, VoiceCommand,
+    /// };
     /// use esp_smarthome::protocol::Request;
     /// use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};
     ///
@@ -75,7 +90,7 @@ where
     ///     }
     /// }
     ///
-    /// let knowledge = Knowledge::new(Embedder::new(POTION));
+    /// let knowledge = Knowledge::<VoiceCommand>::new(Embedder::new(POTION));
     /// let mut processor =
     ///     CommandProcessor::new(POTION, &knowledge, &LAMPS, DeskLamp { on: false }, NoTimers)?;
     /// let request = Request::Transcript("turn on the desk lamp".into());
@@ -86,7 +101,7 @@ where
     /// ```
     pub fn new(
         model: Model,
-        knowledge: &'k Knowledge<Action>,
+        knowledge: &'k Knowledge<VoiceCommand>,
         catalog: &'k TargetCatalog,
         lamps: S,
         timers: T,
@@ -97,6 +112,7 @@ where
             catalog,
             lamps,
             timers,
+            awaiting_answer: false,
         })
     }
 
@@ -105,23 +121,43 @@ where
     /// A [`Request::Transcript`] always gets one reply. A [`Request::Cancel`]
     /// drops the pending question without a reply, and keeps the last lamp.
     pub async fn handle(&mut self, request: Request) -> Option<SpokenReply> {
-        match request {
-            Request::Transcript(text) => {
-                if let Some(command) = TimerCommand::parse(&text) {
-                    self.agent.cancel();
-                    let result = self.timers.execute(command).await;
-                    return Some(reply::timer(command, result));
-                }
-                let mut turn = Turn::new(self.catalog, &mut self.lamps);
-                let outcome = self.agent.turn(&text, &mut turn);
-                let missing = turn.into_missing();
-                Some(reply::reply(&outcome, missing.as_deref(), self.catalog))
+        let answer = match request {
+            Request::Transcript(mut text) => {
+                handler::remove_inner_please(&mut text);
+                self.interpret(&text)
             }
             Request::Cancel => {
                 self.agent.cancel();
-                None
+                self.awaiting_answer = false;
+                return None;
             }
-        }
+        };
+        Some(match answer {
+            Answer::Speak(reply) => reply,
+            Answer::Timer(command) => {
+                let result = self.timers.execute(command).await;
+                reply::timer(command, result)
+            }
+        })
+    }
+
+    /// Runs one esp-agent turn over `text`.
+    fn interpret(&mut self, text: &str) -> Answer {
+        // `Agent::turn` picks between this minimum and 1.0, and LLVM folds the two
+        // known values into a float constant pool that the Xtensa backend of the
+        // esp toolchain cannot select. An opaque value avoids the pool.
+        let minimum = hint::black_box(MIN_SIMILARITY);
+        let mut turn = Turn::new(
+            text,
+            self.catalog,
+            &mut self.lamps,
+            minimum,
+            self.awaiting_answer,
+        );
+        let outcome = self.agent.turn(text, minimum, &mut turn);
+        let missing = turn.into_missing();
+        self.awaiting_answer = matches!(outcome, TurnOutcome::Clarify(_));
+        reply::reply(&outcome, missing.as_deref(), self.catalog)
     }
 
     /// Returns the lamp switch.
