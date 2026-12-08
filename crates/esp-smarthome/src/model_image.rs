@@ -2,7 +2,7 @@
 
 use esp_agent::ModelError;
 
-/// Number of bytes in the header written by esp-agent-pack 0.5.
+/// Number of bytes in the header written by esp-agent-pack 0.6.
 pub const HEADER_LEN: usize = 48;
 
 /// Returns the number of bytes to copy from the model partition.

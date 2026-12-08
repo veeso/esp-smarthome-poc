@@ -5,7 +5,7 @@ use core::hint::spin_loop;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR1};
+use esp_hal::peripherals::CPU_CTRL;
 use esp_hal::system::Stack;
 use oido::Parallel;
 use static_cell::ConstStaticCell;
@@ -37,8 +37,8 @@ impl SecondCore {
     /// # Panics
     ///
     /// Panics when called a second time, because the stack is taken.
-    pub fn start(cpu_control: CPU_CTRL<'static>, int1: FROM_CPU_INTR1<'static>) -> Self {
-        esp_rtos::start_second_core(cpu_control, int1, STACK.take(), || {
+    pub fn start(cpu_control: CPU_CTRL<'static>) -> Self {
+        esp_rtos::start_second_core(cpu_control, STACK.take(), || {
             loop {
                 run_waiting_job();
             }

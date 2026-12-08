@@ -46,7 +46,7 @@ jobs:
           default: true
           buildtargets: esp32s3
           ldproxy: false
-          version: 1.97.0.0
+          version: 1.100.0.0
       - name: Enable caching
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install just
@@ -54,7 +54,7 @@ jobs:
         with:
           just-version: "1.59.0"
       - name: Install esp-agent-pack
-        run: cargo install --locked esp-agent-pack --version 0.5.0
+        run: cargo install --locked esp-agent-pack --version 0.6.0
       - name: Build and verify Oído model placement
         run: just test_oido_artifacts
       - name: Lint
@@ -68,7 +68,7 @@ jobs:
     env:
       # Use the standard toolchain instead of the ESP toolchain in rust-toolchain.toml.
       # Keep it equal to `host_toolchain` in just/build.just.
-      RUSTUP_TOOLCHAIN: "1.97"
+      RUSTUP_TOOLCHAIN: "1.100"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,7 +100,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # cargo-deny reads the workspace metadata, which does not need the ESP toolchain.
-      RUSTUP_TOOLCHAIN: "1.97"
+      RUSTUP_TOOLCHAIN: "1.100"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -19,10 +19,9 @@ picotts = { workspace = true }
 embassy-executor = { workspace = true }
 embassy-time = { workspace = true }
 esp-alloc = { workspace = true, features = ["esp32s3"] }
-esp-backtrace = { workspace = true, features = ["esp32s3", "panic-handler", "println"] }
+esp-backtrace = { workspace = true, features = ["esp32s3", "log-04", "panic-handler"] }
 esp-bootloader-esp-idf = { workspace = true, features = ["esp32s3", "log-04"] }
 esp-hal = { workspace = true, features = ["esp32s3", "log-04", "unstable"] }
-esp-println = { workspace = true, features = ["esp32s3", "log-04"] }
 esp-rtos = { workspace = true, features = ["embassy", "esp-alloc", "esp32s3", "log-04"] }
 esp-smarthome-hw = { workspace = true }
 log = { workspace = true }

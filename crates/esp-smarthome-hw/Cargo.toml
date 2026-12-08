@@ -25,7 +25,9 @@ mock = []
 [target.xtensa-esp32s3-none-elf.dependencies]
 embassy-sync = { workspace = true }
 embassy-time = { workspace = true }
+embedded-io = { workspace = true }
 esp-hal = { workspace = true, features = ["esp32s3", "log-04", "unstable"] }
+esp-log = { workspace = true, features = ["esp32s3", "log-04"] }
 static_cell = { workspace = true }
 
 [dev-dependencies]

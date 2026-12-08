@@ -93,7 +93,7 @@ fn should_reject_text_with_a_nul_byte() {
         engine.synthesize("on\0off", &mut pcm),
         Err(Error::InvalidText)
     );
-    assert!(pcm.is_empty());
+    assert_eq!(pcm, [] as [i16; 0]);
     engine.synthesize("Hi.", &mut pcm).expect("still usable");
 }
 

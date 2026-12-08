@@ -21,7 +21,7 @@ description = "Hardware-independent logic of the ESP32 smart home proof of conce
 [dependencies]
 embassy-futures = { workspace = true }
 embassy-sync = { workspace = true }
-esp-agent = { workspace = true }
+esp-agent = { workspace = true, features = ["turns"] }
 
 [dev-dependencies]
 picotts = { workspace = true }

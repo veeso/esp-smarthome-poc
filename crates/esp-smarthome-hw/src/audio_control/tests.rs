@@ -565,7 +565,7 @@ fn should_wrap_playback_and_wait_for_drain_before_capture() {
     let expected = core::iter::repeat_n(0, 320)
         .chain(pcm.iter().map(|&sample| i32::from(sample) << 15))
         .chain(core::iter::repeat_n(0, 1_679));
-    for (frame, sample) in dma.sent.chunks_exact(8).zip(expected) {
+    for (frame, sample) in dma.sent.as_chunks::<8>().0.iter().zip(expected) {
         assert_eq!(frame[..4], sample.to_le_bytes());
         assert_eq!(frame[4..], [0; 4]);
     }

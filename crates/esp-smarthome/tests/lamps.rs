@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use esp_agent::{Embedder, Knowledge, Model, model};
-use esp_smarthome::command_processor::{CommandProcessor, SwitchError, VoiceCommand};
+use esp_agent::{Model, model};
+use esp_smarthome::command_processor::{CommandProcessor, SwitchError};
 use esp_smarthome::lamps::{LAMPS, Lamps, Power};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
 use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};
@@ -73,6 +73,10 @@ impl Power for SimulatedLamp {
 struct NoTimers;
 
 impl TimerControl for NoTimers {
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the test double finishes at once"
+    )]
     async fn execute(&mut self, _: TimerCommand) -> Result<(), TimerError> {
         Err(TimerError::Full)
     }
@@ -80,13 +84,11 @@ impl TimerControl for NoTimers {
 
 /// Runs `script` on a fresh processor over `board`, and returns the replies.
 fn converse(board: &Rc<RefCell<Board>>, script: &[Request]) -> Vec<Option<SpokenReply>> {
-    let knowledge = Knowledge::<VoiceCommand>::new(Embedder::new(POTION));
     let lamps = Lamps::new(
         SimulatedLamp::new(board, Color::Red),
         SimulatedLamp::new(board, Color::Blue),
     );
-    let mut processor = CommandProcessor::new(POTION, &knowledge, &LAMPS, lamps, NoTimers)
-        .expect("the store uses potion-base-2M");
+    let mut processor = CommandProcessor::new(POTION, &LAMPS, lamps, NoTimers);
     script
         .iter()
         .cloned()

@@ -141,7 +141,7 @@ fn should_need_a_fresh_wake_for_the_next_command() {
     controller.hear(Event::Command("turn on the floor lamp"));
     let _ = controller.take_trace();
     controller.hear(Event::Command("turn off the floor lamp"));
-    assert!(controller.take_trace().is_empty());
+    assert_eq!(controller.take_trace(), [] as [Message; 0]);
     controller.hear(Event::WakeAccepted);
     controller.hear(Event::Command("turn off the floor lamp"));
     assert_eq!(

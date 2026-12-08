@@ -125,8 +125,8 @@ packer.
 
 ```sh
 cargo install espup espflash --locked
-espup install --toolchain-version 1.97.0.0
-cargo install --locked esp-agent-pack --version 0.5.0
+espup install --toolchain-version 1.100.0.0
+cargo install --locked esp-agent-pack --version 0.6.0
 ```
 
 Load the ESP environment in each shell before building or flashing firmware.
@@ -139,7 +139,7 @@ For host builds, tests, and formatting, also install the standard and nightly
 toolchains.
 
 ```sh
-rustup toolchain install 1.97 --component clippy,llvm-tools-preview
+rustup toolchain install 1.100 --component clippy,llvm-tools-preview
 rustup toolchain install nightly --profile minimal --component rustfmt
 ```
 

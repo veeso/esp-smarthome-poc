@@ -38,12 +38,13 @@ mod voice_input;
 use embassy_executor::Spawner;
 use esp_agent::Model;
 use esp_backtrace as _;
+use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp_hal::clock::CpuClock;
+use esp_hal::flash::{Config as FlashConfig, Flash};
 use esp_hal::peripherals::FLASH;
 use esp_hal::timer::timg::TimerGroup;
-use esp_smarthome_hw::esp32s3::{Led, audio};
+use esp_smarthome_hw::esp32s3::{Led, audio, console};
 use esp_smarthome_speech::heap;
-use esp_storage::FlashStorage;
 use log::info;
 
 use crate::speech_models::SpeechModels;
@@ -53,15 +54,20 @@ esp_bootloader_esp_idf::esp_app_desc!();
 
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
-    esp_println::logger::init_logger_from_env();
-
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
+    console::init(
+        peripherals.USB_DEVICE,
+        peripherals.GPIO20,
+        peripherals.GPIO19,
+        peripherals.UART0,
+        peripherals.GPIO43,
+    );
     let psram_bytes = heap::init(peripherals.PSRAM);
     info!("PSRAM: {psram_bytes} bytes");
     let (model, speech_models) = load_models(peripherals.FLASH);
     let timers = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timers.timer0, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timers.timer0);
 
     info!("{greeting}", greeting = esp_smarthome::greeting());
 
@@ -83,13 +89,7 @@ async fn main(spawner: Spawner) -> ! {
         peripherals.GPIO12,
     )
     .expect("the I2S configuration should be valid");
-    let service = voice_input::Service::new(
-        mic,
-        led,
-        peripherals.CPU_CTRL,
-        peripherals.FROM_CPU_INTR1,
-        speech_models,
-    );
+    let service = voice_input::Service::new(mic, led, peripherals.CPU_CTRL, speech_models);
     // Loaded after Oído, which first reserves its internal RAM.
     let speech = speech_output::Service::new(speaker);
 
@@ -107,7 +107,8 @@ async fn main(spawner: Spawner) -> ! {
 /// of `main`.
 #[inline(never)]
 fn load_models(flash: FLASH<'static>) -> (Model, SpeechModels) {
-    let mut flash = FlashStorage::new(flash);
+    let mut flash: FlashStorage<'static> =
+        Flash::new(flash, FlashConfig::default()).expect("the bootloader identified the flash");
     info!(
         "flash: {capacity} bytes detected",
         capacity = flash.capacity()

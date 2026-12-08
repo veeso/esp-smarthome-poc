@@ -60,6 +60,10 @@ impl AudioInput for Audio<'_> {
         assert_eq!(self.wake_io.pop_front(), Some(WakeIo::Retry));
     }
 
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the test double finishes at once"
+    )]
     async fn start_command(&mut self) -> bool {
         assert!(!self.running.get());
         // A failed start may already have enabled the peripheral.

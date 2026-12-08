@@ -200,7 +200,7 @@ fn should_leave_the_amplifier_off_while_no_reply_waits() {
         let mut context = Context::from_waker(Waker::noop());
         assert!(step.as_mut().poll(&mut context).is_pending());
     };
-    assert!(output.trace.is_empty());
+    assert_eq!(output.trace, [] as [Io; 0]);
     assert!(!amp_on.get());
     assert!(finished.is_empty());
 }
