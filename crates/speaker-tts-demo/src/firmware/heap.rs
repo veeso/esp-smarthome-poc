@@ -5,7 +5,12 @@ use esp_hal::peripherals::PSRAM;
 use esp_hal::psram::{Psram, PsramConfig, PsramMode};
 
 /// Bytes of the second-stage bootloader RAM that are handed to the heap.
-const HEAP_SIZE: usize = 73_744;
+const HEAP_SIZE: usize = 65_552;
+
+/// Bytes of internal RAM, taken from the main stack, that replace the 8,192
+/// bytes that the reclaimed bootloader RAM lost with esp-hal 1.3, so the
+/// internal heap keeps its size.
+const MAIN_HEAP_SIZE: usize = 8_192;
 
 /// Sets up the internal heap and adds the PSRAM to it.
 ///
@@ -15,6 +20,7 @@ const HEAP_SIZE: usize = 73_744;
 pub fn init(psram: PSRAM<'static>) -> usize {
     // The internal region comes first, so that it is preferred.
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: HEAP_SIZE);
+    esp_alloc::heap_allocator!(size: MAIN_HEAP_SIZE);
 
     // Both supported boards have octal PSRAM.
     let config = PsramConfig {

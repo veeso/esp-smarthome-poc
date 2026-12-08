@@ -22,7 +22,7 @@ fn check_linker_available() {
         panic!(
             "Xtensa linker `{LINKER}` could not be executed: {error}.\n\n\
              Load the espup environment before building:\n\n    . $HOME/export-esp.sh\n\n\
-             Run `espup install --toolchain-version 1.97.0.0` first if that file is missing."
+             Run `espup install --toolchain-version 1.100.0.0` first if that file is missing."
         );
     }
 }

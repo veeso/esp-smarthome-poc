@@ -21,16 +21,17 @@ fn main() -> ! {
     use esp_backtrace as _;
     use esp_hal::clock::CpuClock;
     use esp_hal::timer::timg::TimerGroup;
+    use esp_smarthome_hw::esp32s3::console;
     use esp_smarthome_speech::heap;
     use esp_smarthome_speech::second_core::SecondCore;
     use esp_smarthome_speech::speech_to_text::SpeechToText;
 
-    esp_println::logger::init_logger_from_env();
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    console::init(p.USB_DEVICE, p.GPIO20, p.GPIO19, p.UART0, p.GPIO43);
     let bytes = heap::init(p.PSRAM);
     log::info!("PSRAM: {bytes} bytes");
-    esp_rtos::start(TimerGroup::new(p.TIMG0).timer0, p.FROM_CPU_INTR0);
-    let worker = Box::leak(Box::new(SecondCore::start(p.CPU_CTRL, p.FROM_CPU_INTR1)));
+    esp_rtos::start(TimerGroup::new(p.TIMG0).timer0);
+    let worker = Box::leak(Box::new(SecondCore::start(p.CPU_CTRL)));
     let mut engine = SpeechToText::load(
         worker,
         &oido_models::ACOUSTIC_MODEL.0,

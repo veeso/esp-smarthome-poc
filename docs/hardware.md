@@ -37,7 +37,7 @@ and pack quantity when comparing local prices.
 
 The ESP32-S3 has two I²S controllers. One shared pair of clocks and two data
 lines serve the microphone and amplifier. The pinned Rust HAL (`esp-hal`
-1.2.2) provides I²S receive and transmit with DMA through its `unstable`
+1.3) provides I²S receive and transmit with DMA through its `unstable`
 feature. Each LED uses its own GPIO output. [I²S guide][i2s]
 
 Both hardware I²C controllers are available for future sensors. The HAL

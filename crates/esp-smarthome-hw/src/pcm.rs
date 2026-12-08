@@ -10,7 +10,7 @@ pub const FRAME_BYTES: usize = 8;
 /// number of whole frames of `raw` or the length of `out`, whichever is less.
 pub fn left_slot_to_pcm16(raw: &[u8], out: &mut [i16]) -> usize {
     let mut written = 0;
-    for (sample, frame) in out.iter_mut().zip(raw.chunks_exact(FRAME_BYTES)) {
+    for (sample, frame) in out.iter_mut().zip(raw.as_chunks::<FRAME_BYTES>().0) {
         // The upper half of the little-endian left word.
         *sample = i16::from_le_bytes([frame[2], frame[3]]);
         written += 1;
@@ -264,7 +264,9 @@ mod tests {
 
     fn words(bytes: &[u8]) -> Vec<(i32, i32)> {
         bytes
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|f| {
                 (
                     i32::from_le_bytes(f[..4].try_into().unwrap()),

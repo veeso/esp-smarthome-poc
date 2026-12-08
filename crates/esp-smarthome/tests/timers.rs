@@ -105,10 +105,8 @@ fn should_deliver_each_expiration_once_and_cancel_other_timers_while_the_queue_i
 
 #[test]
 fn should_acknowledge_voice_commands_and_cancel_the_oldest_matching_duration() {
-    use esp_agent::{Embedder, Knowledge, Model, TargetId, model};
-    use esp_smarthome::command_processor::{
-        Action, CommandProcessor, LampSwitch, SwitchError, VoiceCommand,
-    };
+    use esp_agent::{Model, TargetId, model};
+    use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
     use esp_smarthome::lamps::LAMPS;
     use esp_smarthome::protocol::Request;
     use esp_smarthome::timers::{MAX_TIMERS, TimerClient};
@@ -135,15 +133,12 @@ fn should_acknowledge_voice_commands_and_cancel_the_oldest_matching_duration() {
         || now.get(),
         |slot, deadline| starts.borrow_mut().push((slot, deadline))
     ));
-    let knowledge = Knowledge::<VoiceCommand>::new(Embedder::new(POTION));
     let mut processor = CommandProcessor::new(
         POTION,
-        &knowledge,
         &LAMPS,
         NoLamps,
         TimerClient::new(&commands, &outcomes),
-    )
-    .unwrap();
+    );
     let mut context = Context::from_waker(Waker::noop());
     for (number, (spoken, expected)) in [
         ("start a sixty-second timer", "Sixty-second timer started"),

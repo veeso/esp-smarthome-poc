@@ -14,9 +14,9 @@ Oído speech-to-text port. The speaker text-to-speech demo firmware lives in
 bindings to the PicoTTS C engine. PicoTTS sources and voices come from the
 `third_party/esp-picotts` git submodule. The setup follows `veeso/esp-agent`.
 
-The toolchain is the espup `esp` toolchain 1.97.0.0 with edition 2024. The
+The toolchain is the espup `esp` toolchain 1.100.0.0 with edition 2024. The
 libraries and the hardware-independent modules of the demos also build and test
-on regular computers with the standard Rust toolchain 1.97. Keep these
+on regular computers with the standard Rust toolchain 1.100. Keep these
 synchronized:
 
 - `rust-toolchain.toml`
@@ -185,11 +185,11 @@ the local cap in tracked project files.
 
 The local recipes expect:
 
-- espup with the `esp` toolchain 1.97.0.0, and rustup.
-- The standard Rust toolchain 1.97 with `clippy` and `llvm-tools-preview`.
+- espup with the `esp` toolchain 1.100.0.0, and rustup.
+- The standard Rust toolchain 1.100 with `clippy` and `llvm-tools-preview`.
 - espflash.
 - just.
-- esp-agent-pack 0.5 for the chip builds and for flashing the controller.
+- esp-agent-pack 0.6 for the chip builds and for flashing the controller.
 - curl and shasum for `just download_oido_assets` and
   `just download_agent_model`.
 - A C compiler for the computer, which builds PicoTTS for the computer targets.

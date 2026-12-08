@@ -70,7 +70,7 @@ keeps the amplifier off. It releases oversized buffers before listening again.
   change the final binary. [esp-agent model and firmware sizes][agent]
 - **Free-form English STT, 6.89 MiB of models.** Oído v2B's acoustic and
   language models total 7,220,276 bytes. Pass the transcript to
-  `Agent::turn`, which can dispatch actions supported by the lamp catalog.
+  `Conversation::turn`, which can dispatch actions supported by the lamp catalog.
   Oído's timed board benchmarks used audio fed from flash. Its engine uses
   GPLv3 and its weights carry noncommercial terms. [Oído][oido] ·
   [Model files][oido-files]
@@ -134,8 +134,8 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
    information that never reaches flash. [Partition layout][partitions]
 2. Verify that the bootloader and model loader can read an asset placed
    above the 16 MiB boundary in octal flash. The controller reads its `model`
-   partition at 16 MiB with esp-storage, and a board run has not yet confirmed
-   that this works. If the partition table or model partition cannot be read,
+   partition at 16 MiB with the esp-hal flash driver, and a board run has not
+   yet confirmed that this works. If the partition table or model partition cannot be read,
    check the flash size reported in the boot log. If the `model`, `oido_am` or
    `oido_lm` partition is missing or holds an invalid model, use `just run` to
    flash the models and firmware. Also compare the transcription time and the
@@ -148,8 +148,8 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
    separately during capture, recognition, dispatch and playback. Include
    Oído's working buffers and weight cache, microphone buffers, stacks and
    agent scratch. PicoTTS reports just over 1.1 MB of RAM while initialized.
-   The controller gives its allocator 73,744 bytes of reclaimed bootloader
-   RAM, another 131,072 bytes of internal RAM, and the detected octal PSRAM.
+   The controller gives its allocator 65,552 bytes of reclaimed bootloader
+   RAM, another 139,264 bytes of internal RAM, and the detected octal PSRAM.
    The worker has a separate 32 KiB internal stack. Model loading temporarily
    reserves free internal heap blocks so long-lived buffers use PSRAM.
    [Oído memory use][oido] · [PicoTTS memory use][pico]

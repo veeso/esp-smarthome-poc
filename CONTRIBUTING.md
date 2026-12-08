@@ -46,7 +46,7 @@ test it. Use the [wiring diagram](docs/wiring.md) as the reference pin map.
 Use `just run` with the N32R16V connected to write the speech models and the
 command model, flash the release firmware and open the serial monitor.
 Chip builds and `just run` need `esp-agent-pack`, which you install with
-`cargo install --locked esp-agent-pack --version 0.5.0`.
+`cargo install --locked esp-agent-pack --version 0.6.0`.
 
 ## Submit a pull request
 

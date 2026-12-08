@@ -23,7 +23,7 @@ concurrency:
 env:
   # Publish with the standard toolchain instead of the ESP toolchain in rust-toolchain.toml.
   # Keep it equal to `host_toolchain` in just/build.just.
-  RUSTUP_TOOLCHAIN: "1.97"
+  RUSTUP_TOOLCHAIN: "1.100"
 
 jobs:
   validate:

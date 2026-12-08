@@ -17,7 +17,7 @@ pub enum Action {
 ///
 /// “it” refers to the last lamp, and “cancel” or “never mind” drops a pending
 /// question. A timer is a target named “timer” next to the lamps, because every
-/// phrase of esp-agent 0.5 names a target.
+/// phrase of esp-agent 0.6 names a target.
 ///
 /// # Examples
 ///

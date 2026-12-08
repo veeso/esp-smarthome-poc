@@ -22,7 +22,7 @@ use esp_hal::gpio::{Level, Output, OutputConfig};
 use esp_hal::timer::timg::TimerGroup;
 use esp_smarthome::voice_input::command_capture::COMMAND_WAIT_MS;
 use esp_smarthome::voice_input::wake_phrase::WAKE_PHRASE;
-use esp_smarthome_hw::esp32s3::{Mic, microphone};
+use esp_smarthome_hw::esp32s3::{Mic, console, microphone};
 use esp_smarthome_hw::{MicError, Microphone as _};
 use esp_smarthome_speech::capture::{COMMAND_CAPACITY, WAKE_CAPACITY};
 use esp_smarthome_speech::heap;
@@ -46,18 +46,21 @@ esp_bootloader_esp_idf::esp_app_desc!();
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) -> ! {
-    esp_println::logger::init_logger_from_env();
-
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
+    console::init(
+        peripherals.USB_DEVICE,
+        peripherals.GPIO20,
+        peripherals.GPIO19,
+        peripherals.UART0,
+        peripherals.GPIO43,
+    );
     let psram_bytes = heap::init(peripherals.PSRAM);
     info!("PSRAM: {psram_bytes} bytes");
     let timers = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timers.timer0, peripherals.FROM_CPU_INTR0);
-    let second_core: &'static SecondCore = Box::leak(Box::new(SecondCore::start(
-        peripherals.CPU_CTRL,
-        peripherals.FROM_CPU_INTR1,
-    )));
+    esp_rtos::start(timers.timer0);
+    let second_core: &'static SecondCore =
+        Box::leak(Box::new(SecondCore::start(peripherals.CPU_CTRL)));
 
     // The green LED, active high.
     let led = Output::new(peripherals.GPIO11, Level::Low, OutputConfig::default());

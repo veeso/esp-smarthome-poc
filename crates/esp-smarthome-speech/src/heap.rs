@@ -7,11 +7,14 @@ use esp_hal::peripherals::PSRAM;
 use esp_hal::psram::{Psram, PsramConfig, PsramMode};
 
 /// Bytes of the second-stage bootloader RAM that are handed to the heap.
-const HEAP_SIZE: usize = 73_744;
+const HEAP_SIZE: usize = 65_552;
 
 /// Bytes of internal RAM, taken from the main stack, for the working buffers
 /// of the speech engine. They are much faster than PSRAM.
-const WORK_HEAP_SIZE: usize = 128 * 1024;
+///
+/// They include the 8,192 bytes that the reclaimed bootloader RAM lost with
+/// esp-hal 1.3, so the internal heap keeps its size.
+const WORK_HEAP_SIZE: usize = 136 * 1024;
 
 /// Blocks that an [`InternalReserve`] may hold, one per gap of the heap.
 const RESERVE_BLOCKS: usize = 8;

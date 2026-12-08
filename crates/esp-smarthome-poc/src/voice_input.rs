@@ -5,18 +5,13 @@
 //! announcements from the timer service and has them spoken. Its listener
 //! connects the microphone to the shared speech runtime.
 
-#![expect(
-    clippy::large_stack_frames,
-    reason = "the task of `run` races the announcements against the wake phrase, which makes its poll frame 1115 bytes, and the macro hides it from a lint level on the function"
-)]
-
 mod indicator;
 mod listener;
 
 use alloc::boxed::Box;
 
 use embassy_time::Instant;
-use esp_hal::peripherals::{CPU_CTRL, FROM_CPU_INTR1};
+use esp_hal::peripherals::CPU_CTRL;
 use esp_smarthome::voice_input::VoiceInput;
 use esp_smarthome::voice_input::listener::{Announcements, listen_step};
 use esp_smarthome_hw::esp32s3::{Led, Mic};
@@ -53,11 +48,9 @@ impl Service {
         mic: Mic,
         led: Led,
         cpu_control: CPU_CTRL<'static>,
-        int1: FROM_CPU_INTR1<'static>,
         models: SpeechModels,
     ) -> &'static mut Self {
-        let second_core: &'static SecondCore =
-            Box::leak(Box::new(SecondCore::start(cpu_control, int1)));
+        let second_core: &'static SecondCore = Box::leak(Box::new(SecondCore::start(cpu_control)));
         let stt = SpeechToText::load(second_core, models.acoustic, models.language).unwrap_or_else(
             |error| {
                 if error.is_fixed_by_flashing() {

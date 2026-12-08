@@ -2,11 +2,6 @@
 
 // The entry point accepts no lint attributes of its own.
 #![expect(
-    clippy::large_stack_frames,
-    reason = "the entry point sets up and owns the drivers, and the main stack holds \
-    most of the internal RAM"
-)]
-#![expect(
     clippy::used_underscore_binding,
     reason = "the expansion of esp_rtos::main forwards the unused spawner"
 )]
@@ -19,7 +14,7 @@ use embassy_time::Timer;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::timer::timg::TimerGroup;
-use esp_smarthome_hw::esp32s3::{Speaker, audio};
+use esp_smarthome_hw::esp32s3::{Speaker, audio, console};
 use esp_smarthome_hw::{Speaker as _, SpeakerError, Switch};
 use log::{info, warn};
 
@@ -37,14 +32,19 @@ esp_bootloader_esp_idf::esp_app_desc!();
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) -> ! {
-    esp_println::logger::init_logger_from_env();
-
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
+    console::init(
+        peripherals.USB_DEVICE,
+        peripherals.GPIO20,
+        peripherals.GPIO19,
+        peripherals.UART0,
+        peripherals.GPIO43,
+    );
     let psram_bytes = heap::init(peripherals.PSRAM);
     info!("PSRAM: {psram_bytes} bytes");
     let timers = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timers.timer0, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timers.timer0);
 
     // The microphone shares the I2S bus and stays idle, so that the amplifier
     // is free to play.

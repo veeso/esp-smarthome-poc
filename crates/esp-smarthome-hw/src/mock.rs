@@ -70,6 +70,10 @@ impl Drop for MockMicrophone {
 }
 
 impl Microphone for MockMicrophone {
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the test double finishes at once"
+    )]
     async fn start(&mut self) -> Result<(), MicError> {
         self.stop();
         let mut bus = self.bus.borrow_mut();
@@ -89,6 +93,10 @@ impl Microphone for MockMicrophone {
         self.bus.borrow().capturing
     }
 
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the test double finishes at once"
+    )]
     async fn read_block(&mut self, out: &mut [i16; BLOCK_SAMPLES]) -> Result<(), MicError> {
         if !self.is_running() {
             return Err(MicError::Dma);
@@ -137,6 +145,10 @@ impl Switch for MockSpeaker {
 }
 
 impl Speaker for MockSpeaker {
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the test double finishes at once"
+    )]
     async fn play(&mut self, pcm: &[i16]) -> Result<(), SpeakerError> {
         if !self.is_on() {
             return Err(SpeakerError::Shutdown);
@@ -237,7 +249,7 @@ mod tests {
         assert!(!speaker.is_on());
         assert_eq!(block_on(speaker.play(&[1, 2])), Err(SpeakerError::Shutdown));
         assert_eq!(block_on(speaker.play(&[])), Err(SpeakerError::Shutdown));
-        assert!(speaker.played().is_empty());
+        assert_eq!(speaker.played(), [] as [Vec<i16>; 0]);
     }
 
     #[test]
@@ -246,7 +258,7 @@ mod tests {
         speaker.turn_on().unwrap();
 
         assert_eq!(block_on(speaker.play(&[])), Ok(()));
-        assert!(speaker.played().is_empty());
+        assert_eq!(speaker.played(), [] as [Vec<i16>; 0]);
         assert!(speaker.is_on());
     }
 

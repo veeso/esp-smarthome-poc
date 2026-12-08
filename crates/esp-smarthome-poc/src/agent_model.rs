@@ -12,9 +12,8 @@ use core::fmt;
 
 use embassy_time::Instant;
 use esp_agent::{Model, ModelError};
-use esp_smarthome::flash_map::Region;
+use esp_bootloader_esp_idf::partitions::{self, FlashRegion, FlashStorage, PartitionEntry};
 use esp_smarthome::model_image::{HEADER_LEN, image_len};
-use esp_storage::{FlashStorage, FlashStorageError};
 use log::info;
 
 /// Label of the data partition that holds the packed model.
@@ -24,7 +23,7 @@ const MODEL_PARTITION: &str = "model";
 #[derive(Debug)]
 pub enum LoadError {
     /// The `model` partition could not be read.
-    Read(FlashStorageError),
+    Read(partitions::Error),
     /// The partition does not hold a model image, as when it was never written.
     Image(ModelError),
 }
@@ -61,20 +60,21 @@ impl fmt::Display for LoadError {
 /// Copies the packed model from flash into PSRAM and loads it.
 ///
 /// The copy is leaked, because a [`Model`] points at its data for the rest of
-/// the run.
+/// the run. The reads go through the partition region, which stages them in a
+/// DRAM buffer, because the flash driver rejects a buffer in PSRAM.
 ///
 /// # Errors
 ///
-/// - [`LoadError::Read`] when the flash read fails.
+/// - [`LoadError::Read`] when the partition cannot be opened or read.
 /// - [`LoadError::Image`] when the partition does not hold a model image.
-pub fn load(flash: &mut FlashStorage<'_>, partition: Region) -> Result<Model, LoadError> {
+pub fn load(flash: &mut FlashStorage<'_>, partition: PartitionEntry) -> Result<Model, LoadError> {
     let started = Instant::now();
-    let (offset, partition_len) = (partition.offset, partition.len as usize);
-    let len = read_image_len(flash, offset, partition_len)?;
+    let mut region = partition.as_flash_region(flash).map_err(LoadError::Read)?;
+    let len = read_image_len(&mut region, partition.offset())?;
 
     // The 8 MiB do not fit internal RAM, so the allocator places them in PSRAM.
     let mut bytes = vec![0u8; len].into_boxed_slice();
-    flash.read(offset, &mut bytes).map_err(LoadError::Read)?;
+    region.read(0, &mut bytes).map_err(LoadError::Read)?;
     let bytes: &'static [u8] = Box::leak(bytes);
     let model = Model::from_bytes(bytes).map_err(LoadError::Image)?;
 
@@ -89,17 +89,16 @@ pub fn load(flash: &mut FlashStorage<'_>, partition: Region) -> Result<Model, Lo
 }
 
 /// Reads the packed image length before allocating its buffer in PSRAM.
+///
+/// `offset` is where the partition starts on flash, for the log.
 #[inline(never)]
-fn read_image_len(
-    flash: &mut FlashStorage<'_>,
-    offset: u32,
-    partition_len: usize,
-) -> Result<usize, LoadError> {
+fn read_image_len(region: &mut FlashRegion<'_, '_>, offset: u32) -> Result<usize, LoadError> {
+    let partition_len = region.partition_size();
     if partition_len < HEADER_LEN {
         return Err(LoadError::Image(ModelError::Truncated));
     }
     let mut header = [0; HEADER_LEN];
-    flash.read(offset, &mut header).map_err(LoadError::Read)?;
+    region.read(0, &mut header).map_err(LoadError::Read)?;
     let len = image_len(&header, partition_len).map_err(LoadError::Image)?;
     info!("agent model: reading {len} bytes at {offset:#x}");
     Ok(len)

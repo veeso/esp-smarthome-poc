@@ -1,5 +1,5 @@
 # Standard Rust toolchain for regular computers; keep it equal to `workspace.package.rust-version`.
-host_toolchain := "1.97"
+host_toolchain := "1.100"
 
 # Cargo toolchain override for regular computers, which bypasses the ESP toolchain in rust-toolchain.toml.
 host_cargo := "cargo +" + host_toolchain
@@ -80,7 +80,7 @@ pack_agent_model: download_agent_model
   #!/usr/bin/env bash
   set -euo pipefail
   if ! command -v esp-agent-pack > /dev/null; then
-    echo "esp-agent-pack is missing; install it with: cargo install --locked esp-agent-pack --version 0.5.0" >&2
+    echo "esp-agent-pack is missing; install it with: cargo install --locked esp-agent-pack --version 0.6.0" >&2
     exit 1
   fi
   mkdir -p "$(dirname "{{ agent_model_image }}")"
