@@ -31,7 +31,7 @@
     <text class="part" x="126" y="59">INMP441</text>
     <text class="note" x="126" y="82">I²S microphone</text>
     <text class="part" x="480" y="59">ESP32-S3-DevKitC-1</text>
-    <text class="note" x="480" y="82">N32R16V · USB powered</text>
+    <text class="note" x="480" y="82">N16R8 · USB powered</text>
     <text class="part" x="833" y="59">MAX98357A</text>
     <text class="note" x="833" y="82">Mono I²S amplifier</text>
   </g>

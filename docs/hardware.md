@@ -1,15 +1,17 @@
 # Parts for one voice-controlled lamp
 
-Use the **Espressif ESP32-S3-DevKitC-1-N32R16V** with **32 MiB flash and
-16 MiB PSRAM**, one digital microphone and one mono speaker. Both audio
-breakouts use I²S. The amplifier converts digital samples and drives the
-speaker directly. See the [wiring diagram and pin map](wiring.md) for assembly.
+Use the **Espressif ESP32-S3-DevKitC-1-N16R8** with **16 MiB flash and
+8 MiB PSRAM**, one digital microphone and one mono speaker. The
+ESP32-S3-DevKitC-1-N32R16V also works. Both audio breakouts use I²S. The
+amplifier converts digital samples and drives the speaker directly. See the
+[wiring diagram and pin map](wiring.md) for assembly.
 
 ## Shopping list
 
 - **1 controller.** Order the DevKitC-1 development board with headers and
-  the exact N32R16V suffix. Its module is marked ESP32-S3-WROOM-2-N32R16V.
-  Flash stores firmware and models. PSRAM holds speech-engine working memory.
+  the exact N16R8 suffix. Its module is marked ESP32-S3-WROOM-1-N16R8, with
+  quad flash and octal PSRAM. Flash stores firmware and models. PSRAM holds
+  speech-engine working memory.
   [Board variants][board] · [Amazon.it board search][buy-board]
 - **1 microphone.** An INMP441 I²S breakout with headers fitted and pins
   marked VDD, GND, SCK, WS, SD and L/R. A bare MEMS package is difficult
@@ -50,7 +52,7 @@ for SDA and SCL. [I²C guide][i2c]
 [amp]: https://www.adafruit.com/product/3006
 [i2s]: https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/i2s.html
 [i2c]: https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/i2c.html
-[buy-board]: https://www.amazon.it/s?k=ESP32-S3-DevKitC-1-N32R16V
+[buy-board]: https://www.amazon.it/s?k=ESP32-S3-DevKitC-1-N16R8
 [buy-mic]: https://www.amazon.it/s?k=INMP441+I2S
 [buy-amp]: https://www.amazon.it/s?k=MAX98357A+I2S
 [buy-speaker]: https://www.amazon.it/s?k=altoparlante+8+ohm+3W+fili

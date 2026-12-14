@@ -33,9 +33,9 @@ just fmt
 just check
 ```
 
-The host recipes download the potion-base-2M embedding model that the command
-processor tests embed, so it needs no extra command. Chip builds also pack it
-with `esp-agent-pack`.
+The recipes download the usem-500k-en embedding model that the command
+processor tests and the controller firmware embed, so it needs no extra
+command.
 
 Run `just test_oido_artifacts` to verify that the release controller excludes
 both Oído payloads and that the microphone demo and its ESP32-S3 benchmark
@@ -43,10 +43,9 @@ embed them.
 
 For a hardware change, include the board variant, wiring and steps used to
 test it. Use the [wiring diagram](docs/wiring.md) as the reference pin map.
-Use `just run` with the N32R16V connected to write the speech models and the
-command model, flash the release firmware and open the serial monitor.
-Chip builds and `just run` need `esp-agent-pack`, which you install with
-`cargo install --locked esp-agent-pack --version 0.8.0`.
+Use `just run n16r8` with the N16R8 connected to write the speech models, flash
+the release firmware, which embeds the command model, and open the serial
+monitor.
 
 ## Submit a pull request
 

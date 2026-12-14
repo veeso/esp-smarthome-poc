@@ -7,7 +7,7 @@ host_cargo := "cargo +" + host_toolchain
 # Firmware package, which builds only for the ESP32-S3.
 firmware := "esp-smarthome-poc"
 
-# Partition table of the controller firmware, with the factory app, the Oído model partitions and the model partition.
+# Partition table of the controller firmware, with the factory app and the Oído model partitions.
 controller_partitions := "crates/esp-smarthome-poc/partitions.csv"
 
 # Packages that build and test on regular computers.
@@ -31,17 +31,11 @@ oido_model_url := "https://huggingface.co/lokutor-ai/oido-v2-realtime-int4/resol
 # Pinned upstream commit of the Oído test clips.
 oido_clip_url := "https://raw.githubusercontent.com/lokutor-ai/oido/c8d60325ba8bffd4bad65a9ac63c713ee64d1aae/docs/demo/examples"
 
-# Folder of the downloaded potion-base-2M embedding model.
-agent_model_dir := "models/potion-base-2M"
+# Folder of the downloaded usem-500k-en embedding model.
+agent_model_dir := "models/usem-500k-en"
 
-# Pinned Hugging Face revision of potion-base-2M, the one esp-agent's example uses.
-agent_model_url := "https://huggingface.co/minishlab/potion-base-2M/resolve/389b9f64be5aa4ae7a6bc6fe95ef20ce485ae5da"
-
-# Packed potion-base-2M image that flash_agent_model writes to the model partition.
-agent_model_image := "target/potion-base-2M.bin"
-
-# Offset of the model partition in the controller partition table.
-agent_model_offset := "0x1000000"
+# Pinned Hugging Face revision of usem-500k-en.
+agent_model_url := "https://huggingface.co/veeso/usem-500k-en/resolve/5f7084f9c9dbd1a129d7f086108503982c73e395"
 
 # Offset of the oido_am partition in the controller partition table.
 oido_acoustic_offset := "0x400000"
@@ -49,15 +43,15 @@ oido_acoustic_offset := "0x400000"
 # Offset of the oido_lm partition in the controller partition table.
 oido_language_offset := "0xA00000"
 
-# Download the potion-base-2M embedding model that the host tests embed and the controller's model partition holds.
+# Download the usem-500k-en embedding model that the host tests and the controller firmware embed.
 [group('build')]
 download_agent_model:
   #!/usr/bin/env bash
   set -euo pipefail
   mkdir -p "{{ agent_model_dir }}"
   for entry in \
-    "model.safetensors f95ffde02ad06f63ae38eb9d400038cd5ccaf8411ec3cb650c6025113f96cbb8" \
-    "tokenizer.json e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50"
+    "model.safetensors 79e843496690c9266f675bdf59809e07b0615fb1fed72c4170a781f52c498312" \
+    "tokenizer.json 8bfe89452fb3571bb8735c1ea2e211e947aa1908c6d28b348d881998a0da40f6"
   do
     read -r name checksum <<< "$entry"
     path="{{ agent_model_dir }}/$name"
@@ -73,23 +67,6 @@ download_agent_model:
     fi
     mv "$path.part" "$path"
   done
-
-# Pack the potion-base-2M model into one image for the model partition of the controller.
-[group('build')]
-pack_agent_model: download_agent_model
-  #!/usr/bin/env bash
-  set -euo pipefail
-  if ! command -v esp-agent-pack > /dev/null; then
-    echo "esp-agent-pack is missing; install it with: cargo install --locked esp-agent-pack --version 0.8.0" >&2
-    exit 1
-  fi
-  mkdir -p "$(dirname "{{ agent_model_image }}")"
-  esp-agent-pack "{{ agent_model_dir }}" "{{ agent_model_image }}"
-
-# Write the packed potion-base-2M model to the model partition of the N32R16V.
-[group('build')]
-flash_agent_model args="": pack_agent_model
-  espflash write-bin --chip esp32s3 {{ args }} {{ agent_model_offset }} "{{ agent_model_image }}"
 
 # Download both Oído speech models.
 _download_oido_models: \
@@ -122,7 +99,7 @@ _download_oido_asset url folder name checksum:
   fi
   mv "$path.part" "$path"
 
-# Write the Oído models to the oido_am and oido_lm partitions of the N32R16V.
+# Write the Oído models to the oido_am and oido_lm partitions of the controller.
 [group('build')]
 flash_oido_models args="": _download_oido_models
   espflash write-bin --chip esp32s3 {{ args }} {{ oido_acoustic_offset }} "{{ oido_assets_dir }}/oido_v2b.tnm"
@@ -130,7 +107,7 @@ flash_oido_models args="": _download_oido_models
 
 # Build the firmwares and the libraries for the ESP32-S3.
 [group('build')]
-build_s3 args="": download_oido_assets pack_agent_model
+build_s3 args="": download_oido_assets download_agent_model
   cargo build --locked --workspace {{ args }}
 
 # Build every target for this computer.
@@ -146,11 +123,13 @@ build args="": (build_s3 args) (build_host args)
 [group('build')]
 release args="": (build_s3 ("--release " + args)) (build_host ("--release " + args))
 
-# Write the speech and command models, flash the controller firmware in release mode to the N32R16V, and open the serial monitor.
+# Write the speech models, flash the controller firmware in release mode and open the serial monitor; board is n16r8 or n32r16v.
+# The N16R8 has quad flash, which reads the models at QIO 80 MHz instead of the default DIO 40 MHz.
 [group('build')]
 [arg('args', pattern='(|-.*)')]
-run args="": flash_oido_models flash_agent_model
-  cargo run --locked --release --package {{ firmware }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 --flash-size 32mb --partition-table {{ controller_partitions }}"' {{ args }}
+[arg('board', pattern='n16r8|n32r16v')]
+run board args="": download_agent_model flash_oido_models
+  cargo run --locked --release --package {{ firmware }} --config 'target.xtensa-esp32s3-none-elf.runner="espflash flash --monitor --chip esp32s3 {{ if board == "n16r8" { "--flash-size 16mb --flash-mode qio --flash-freq 80mhz" } else { "--flash-size 32mb" } }} --partition-table {{ controller_partitions }}"' {{ args }}
 
 # Flash the microphone demo in release mode and open the serial monitor; board is n16r8 or n32r16v.
 # The N16R8 has quad flash, which reads the models at QIO 80 MHz instead of the default DIO 40 MHz.

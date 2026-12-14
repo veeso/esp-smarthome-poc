@@ -2,14 +2,14 @@
 //!
 //! `VoiceInput` uses the microphone, Oído and the green LED. `SpeechOutput`
 //! speaks with PicoTTS through the amplifier. `CommandProcessor` sends every
-//! transcript to esp-agent with potion-base-2M, to control the lamps and to read
+//! transcript to esp-agent with usem-500k-en, to control the lamps and to read
 //! timer commands for the timer service. The timer service starts one task per
 //! timer and sends each expiration to `VoiceInput`, which requests playback
-//! while it waits for the wake phrase. After initializing PSRAM,
-//! boot loads the command model from `model` and maps the `oido_am` and
+//! while it waits for the wake phrase. The command model is embedded in the
+//! firmware image. After initializing PSRAM, boot maps the `oido_am` and
 //! `oido_lm` partitions for `VoiceInput`.
 //!
-//! Flash the models and the firmware with `just run`.
+//! Flash the models and the firmware with `just run <board>`.
 //!
 //! The firmware links the `oido` crate, so the flashed binary as distributed is
 //! licensed under the GNU GPL version 3. It also links PicoTTS and its US
@@ -36,7 +36,6 @@ mod timer_service;
 mod voice_input;
 
 use embassy_executor::Spawner;
-use esp_agent::model::Model;
 use esp_backtrace as _;
 use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp_hal::clock::CpuClock;
@@ -65,7 +64,7 @@ async fn main(spawner: Spawner) -> ! {
     );
     let psram_bytes = heap::init(peripherals.PSRAM);
     info!("PSRAM: {psram_bytes} bytes");
-    let (model, speech_models) = load_models(peripherals.FLASH);
+    let speech_models = map_speech_models(peripherals.FLASH);
     let timers = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timers.timer0);
 
@@ -92,40 +91,33 @@ async fn main(spawner: Spawner) -> ! {
     let service = voice_input::Service::new(mic, led, peripherals.CPU_CTRL, speech_models);
     // Loaded after Oído, which first reserves its internal RAM.
     let speech = speech_output::Service::new(speaker);
+    info!(
+        "heap after setup: {free} bytes free",
+        free = esp_alloc::HEAP.free()
+    );
 
     spawner.spawn(voice_input::run(service).expect("the task should be spawned once"));
-    spawner
-        .spawn(command_processor::run(model, red, blue).expect("the task should be spawned once"));
+    spawner.spawn(
+        command_processor::run(agent_model::USEM, red, blue)
+            .expect("the task should be spawned once"),
+    );
     spawner.spawn(speech_output::run(speech).expect("the task should be spawned once"));
     spawner.spawn(timer_service::run(spawner).expect("the task should be spawned once"));
     core::future::pending().await
 }
 
-/// Loads the command model and maps the Oído models, and panics when it cannot.
+/// Maps the Oído models, and panics when it cannot.
 ///
 /// It is a function of its own so that the panic messages stay out of the stack frame
 /// of `main`.
 #[inline(never)]
-fn load_models(flash: FLASH<'static>) -> (Model, SpeechModels) {
+fn map_speech_models(flash: FLASH<'static>) -> SpeechModels {
     let mut flash: FlashStorage<'static> =
         Flash::new(flash, FlashConfig::default()).expect("the bootloader identified the flash");
     info!(
         "flash: {capacity} bytes detected",
         capacity = flash.capacity()
     );
-    let partitions = partition::read(&mut flash);
-    // The model is copied into PSRAM before anything else allocates there.
-    let model = agent_model::load(&mut flash, partitions.command).unwrap_or_else(|error| {
-        if error.is_fixed_by_flashing() {
-            panic!("{error}; write the model and the firmware with `just run`")
-        }
-        panic!("{error}; check the flash size in the log above")
-    });
-    info!(
-        "heap after the agent model: {free} bytes free",
-        free = esp_alloc::HEAP.free()
-    );
     // Mapped after `heap::init`, so the pages follow the PSRAM mapping.
-    let speech_models = speech_models::map(partitions.speech);
-    (model, speech_models)
+    speech_models::map(partition::read(&mut flash))
 }

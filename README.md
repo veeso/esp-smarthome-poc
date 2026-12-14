@@ -88,21 +88,23 @@ announcement waits until the conversation ends.
 
 ## Flash the board
 
-Use an **Espressif ESP32-S3-DevKitC-1-N32R16V** with 32 MiB flash and
-16 MiB PSRAM. You’ll need an INMP441 microphone, a MAX98357A amplifier
-and speaker, and the red and green LEDs. See the [parts list](docs/hardware.md)
-and [wiring diagram](docs/wiring.md).
+Use an **Espressif ESP32-S3-DevKitC-1-N16R8** with 16 MiB flash and
+8 MiB PSRAM. The ESP32-S3-DevKitC-1-N32R16V also works. You’ll need an INMP441
+microphone, a MAX98357A amplifier and speaker, and the red and green LEDs. See
+the [parts list](docs/hardware.md) and [wiring diagram](docs/wiring.md).
 
 After installing the tools, connect the wired board over USB and run the
 following from the repository root. [Tool setup](#install-the-tools)
 
 ```sh
 . "$HOME/export-esp.sh"
-just run
+just run n16r8 # for the N16R8
+# just run n32r16v # for the N32R16V
 ```
 
-`just run` downloads the models, writes them to flash, flashes the firmware,
-and opens the serial monitor. When the monitor says
+`just run` downloads the models, writes the two speech models to flash, flashes
+the firmware, and opens the serial monitor. The command model is compiled into
+the firmware, so flashing the firmware installs it. When the monitor says
 `listening for "smart home"`, try the [voice commands](#voice-command-manual).
 
 Reopen the serial monitor without flashing with `just monitor`. To change the
@@ -120,17 +122,12 @@ cd esp-smarthome-poc
 
 For an existing clone, fetch the submodule with `git submodule update --init`.
 
-Install the ESP toolchain, the USB flashing tool, and the command model
-packer.
+Install the ESP toolchain and the USB flashing tool.
 
 ```sh
 cargo install espup espflash --locked
 espup install --toolchain-version 1.100.0.0
-cargo install --locked esp-agent-pack --version 0.8.0
 ```
-
-If you installed an older `esp-agent-pack`, run its install command again. The
-controller does not load the images that older versions write.
 
 Load the ESP environment in each shell before building or flashing firmware.
 
@@ -314,13 +311,13 @@ voice.
 
 The controller uses Oído to transcribe speech and PicoTTS to speak the
 reply. Lamp and timer commands both go through esp-agent with the
-potion-base-2M model, and a timer command then goes on to the timer service.
+usem-500k-en model with INT8 weights, and a timer command then goes on to the
+timer service.
 
 The controller keeps the Oído acoustic and language models in the
-`oido_am` and `oido_lm` flash partitions and reads them in place. The
-`model` partition holds the packed potion-base-2M model. Use
-`just flash_oido_models` to refresh the speech models or
-`just flash_agent_model` to refresh the command model. See the
+`oido_am` and `oido_lm` flash partitions and reads them in place. The command
+model is part of the firmware image and is read in place from flash too. Use
+`just flash_oido_models` to refresh the speech models. See the
 [controller partition table](crates/esp-smarthome-poc/partitions.csv) and
 [on-device speech budget](docs/speech.md).
 
@@ -382,9 +379,8 @@ Every build of the whole workspace compiles PicoTTS, so fetch its submodule
 first with `git submodule update --init`.
 
 The chip recipes download the Oído models, because the microphone demo embeds
-them, and pack the potion-base-2M model. Host builds and tests embed the
-potion-base-2M embedding model, which `just download_agent_model` fetches and
-the host recipes run automatically.
+them. Chip and host builds both embed the usem-500k-en embedding model, which
+`just download_agent_model` fetches and the recipes run automatically.
 
 Run `just` to list every recipe.
 

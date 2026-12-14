@@ -1,18 +1,18 @@
-# Speech budget for the 32 MiB controller
+# Speech budget for the 16 MiB controller
 
-The ESP32-S3-DevKitC-1-N32R16V has **32 MiB flash and 16 MiB PSRAM**.
-For free-form English input, the esp-agent example with Potion (7.82 MiB),
-Oído v2B models (6.89 MiB) and US English PicoTTS (1.53 MiB) total about
-**16.24 MiB**. That exceeds the old 16 MiB budget and leaves **15.76 MiB**
-on the selected board for the STT engine, remaining firmware and partitions.
-Wake detection reuses the Oído models, so it adds no model of its own.
-The estimate covers the planned image with agent dispatch and speech playback.
+The ESP32-S3-DevKitC-1-N16R8 has **16 MiB flash and 8 MiB PSRAM**. The
+N32R16V runs the same firmware. For free-form English input, the release
+firmware with usem-500k-en and US English PicoTTS (2.58 MiB) and the Oído v2B
+models (6.89 MiB) total about **9.47 MiB**. That leaves **6.53 MiB** of the
+16 MiB flash for partitions and growth. Wake detection reuses the Oído models,
+so it adds no model of its own.
 
-The current controller release, with the PicoTTS voice and the esp-agent
-command processor, occupies **2,057,024 bytes** of the 4,128,768-byte factory
-partition of `crates/esp-smarthome-poc/partitions.csv`. With both Oído models
-embedded, as before they moved to their own partitions, the image took
-9,185,504 bytes.
+The current controller release, with the PicoTTS voice, the esp-agent
+command processor and the embedded usem-500k-en model, occupies
+**2,707,552 bytes** (65.58%) of the 4,128,768-byte factory partition of
+`crates/esp-smarthome-poc/partitions.csv`. The model data is 666,252 bytes of
+that. With both Oído models embedded, as before they moved to their own
+partitions, the image took 9,185,504 bytes.
 This is the application image without the bootloader or partition table.
 Reproduce the measurement with espflash 4.7.0 and the repository release
 profile (fat LTO, size optimization, Oído at optimization level 3):
@@ -21,34 +21,50 @@ profile (fat LTO, size optimization, Oído at optimization level 3):
 . "$HOME/export-esp.sh"
 just build_s3 '--release --package esp-smarthome-poc'
 image_dir=$(mktemp -d)
-espflash save-image --chip esp32s3 --flash-size 32mb \
+espflash save-image --chip esp32s3 --flash-size 16mb \
   --partition-table crates/esp-smarthome-poc/partitions.csv \
   target/xtensa-esp32s3-none-elf/release/esp-smarthome-poc \
   "$image_dir/controller.bin"
 wc -c "$image_dir/controller.bin"
 ```
 
-The potion-base-2M model, 8,015,160 bytes packed with `esp-agent-pack`, is
-not in the image. It lives in the 8 MiB `model` data partition at 16 MiB,
-which `just run` writes before the firmware. At boot the firmware copies the
-packed model into PSRAM before anything else allocates there. The load time and
-the free heap after the copy are pending a board run.
+The command model is in the image, so the firmware reads it in place from
+flash and boot makes no copy of it into PSRAM. It needs no partition and no
+separate flash step. The previous command model, 8,015,160 bytes packed, did
+not fit the N16R8's PSRAM once copied.
 
-The Oído models are not in the image either. The 5,931,424-byte acoustic model
+The Oído models are not in the image. The 5,931,424-byte acoustic model
 lives in the 6 MiB `oido_am` partition at `0x400000`, and the 1,288,852-byte
-language model in the 2 MiB `oido_lm` partition at `0xA00000`. `just run` writes
-both before the firmware, and `just flash_oido_models` rewrites only them. Copying
-the speech models into PSRAM would use another 6.89 MiB. With the command model,
-the three copies would occupy 14.53 MiB of the 16 MiB PSRAM. The controller
+language model in the 2 MiB `oido_lm` partition at `0xA00000`. The last
+partition ends at `0xC00000` (12 MiB), which leaves 4 MiB of the N16R8's flash
+free, and the same table serves the N32R16V. `just run` writes both models
+before the firmware, and `just flash_oido_models` rewrites only them. Copying
+the speech models into PSRAM would use another 6.89 MiB. The controller
 maps both speech partitions into the data bus after `heap::init`, so their
 MMU pages follow the PSRAM mapping. It verifies both SHA-256 digests at boot,
 and the parsers read the weights in place
 through the data cache. The mapped addresses are aligned to 64 KiB, which
-satisfies the 16-byte alignment of the models. The firmware image, 16 MiB of
-PSRAM and the two partitions fit in the free MMU pages; if they ever do not,
+satisfies the 16-byte alignment of the models. The firmware image, the PSRAM
+and the two partitions fit in the free MMU pages; if they ever do not,
 the firmware panics with the needed and the free page counts. A partition that
 is missing, erased or not a valid model stops the firmware with a message that
 names `just run`.
+
+The N16R8 has 8 MiB of PSRAM. This is the worst case, and the total is an
+estimate until a board run confirms it:
+
+| PSRAM use (worst case)                   |                Bytes |
+| ---------------------------------------- | -------------------: |
+| Oído, 30 s clip, peak (host, 64-bit)     |            2,537,759 |
+| PicoTTS engine (`picotts::MEMORY_BYTES`) |            1,100,000 |
+| Command buffer                           |              966,400 |
+| Reply buffer                             |              320,000 |
+| Total, of 8,388,608 on the N16R8         | 4,924,159 (4.70 MiB) |
+
+The Oído row is a measurement on a computer. On an N16R8 with nothing wired,
+the firmware boots, maps both speech models and logs 5,955,080 bytes of free
+heap after setup, before the first command. Peak use during a command is not
+measured yet.
 
 The command buffer reserves 966,400 bytes in PSRAM for 30 seconds of mono
 16 kHz PCM16 and 3,200 pre-roll samples. Peak internal RAM, peak PSRAM and
@@ -63,19 +79,18 @@ keeps the amplifier off. It releases oversized buffers before listening again.
 
 ## What goes into flash
 
-- **Agent and controller baseline, about 7.82 MiB.** Upstream reports an
-  example firmware image of about 8.2 decimal MB. It already includes
-  `potion-base-2M` (7.64 MiB for weights and compiled vocabulary). Count
-  the example once. The lamp catalog, turn handler and audio drivers will
-  change the final binary. [esp-agent model and firmware sizes][agent]
+- **Controller image, 2.58 MiB.** The measured release image is 2,707,552
+  bytes. It includes PicoTTS and its voice, and usem-500k-en with INT8 rows
+  (666,252 bytes of model data). Count it once. [esp-agent model and firmware
+  sizes][agent]
 - **Free-form English STT, 6.89 MiB of models.** Oído v2B's acoustic and
   language models total 7,220,276 bytes. Pass the transcript to
   `Conversation::turn`, which can dispatch actions supported by the lamp catalog.
   Oído's timed board benchmarks used audio fed from flash. Its engine uses
   GPLv3 and its weights carry noncommercial terms. [Oído][oido] ·
   [Model files][oido-files]
-- **English synthesis, about 1.53 MiB.** US English PicoTTS voice files are
-  1,428,064 bytes combined. The port reports roughly 175 KB of code and
+- **English synthesis, about 1.53 MiB, already in the image.** US English
+  PicoTTS voice files are 1,428,064 bytes combined. The port reports roughly 175 KB of code and
   streams 16 kHz, 16-bit audio. Embed one language. Espressif's own TTS
   supports Chinese and its published flash figure is 2.2 MB.
   [PicoTTS port][pico] · [US voice assets][voices] ·
@@ -111,7 +126,7 @@ Measure missed wakes and false activations on the board.
 
 For a fixed-command demo, English MultiNet 5 Q8 recognizes registered
 phrases such as “turn on the lamp”. Its three model files total 2,177,064 bytes
-(2.08 MiB). Using it in place of Oído brings the subtotal to about 11.4 MiB.
+(2.08 MiB). Using it in place of Oído brings the subtotal to about 4.66 MiB.
 This configuration requires a predefined vocabulary. [Model files][mn5] ·
 [Recognition API][multinet]
 
@@ -128,22 +143,21 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
 
 1. Build a single release app with one agent model, one English recognizer
    and one voice. Use serial flashing for the PoC. Two full OTA app slots
-   require a separate budget. Compare the flashable app and packed speech
+   require a separate budget. Compare the flashable app and speech
    assets with their actual partition sizes, including bootloader space,
    alignment and any data partitions. A debug ELF's file size includes
    information that never reaches flash. [Partition layout][partitions]
-2. Verify that the bootloader and model loader can read an asset placed
-   above the 16 MiB boundary in octal flash. The controller reads its `model`
-   partition at 16 MiB with the esp-hal flash driver, and a board run has not
-   yet confirmed that this works. If the partition table or model partition cannot be read,
-   check the flash size reported in the boot log. If the `model`, `oido_am` or
-   `oido_lm` partition is missing or holds an invalid model, use `just run` to
-   flash the models and firmware. Also compare the transcription time and the
-   real-time factor in the log with the 9,185,504-byte image that embedded the
-   Oído models. The Oído firmware and PicoTTS
-   port use ESP-IDF services. Prototype the C bindings, allocation, task and
-   flash-mapping support required by bare-metal Rust. [Flash addressing][flash] ·
-   [Oído firmware][oido] · [PicoTTS port][pico]
+2. Boot the N16R8 and read the `heap after setup` line of the log, which
+   shows the free heap once every service is up. Check the flash size reported
+   in the boot log if the partition table cannot be read. If the `oido_am` or
+   `oido_lm` partition is missing or holds an invalid model, use
+   `just run n16r8` to flash the models and firmware. The N16R8 has quad
+   flash, which `just run n16r8` reads at QIO 80 MHz. Compare the
+   transcription time and the real-time factor in the log with the
+   9,185,504-byte image that embedded the Oído models. The Oído firmware and
+   PicoTTS port use ESP-IDF services. Prototype the C bindings, allocation,
+   task and flash-mapping support required by bare-metal Rust.
+   [Flash addressing][flash] · [Oído firmware][oido] · [PicoTTS port][pico]
 3. Enable the board's PSRAM and measure peak internal RAM and PSRAM
    separately during capture, recognition, dispatch and playback. Include
    Oído's working buffers and weight cache, microphone buffers, stacks and
@@ -158,7 +172,7 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
    command to red lamp change, and lamp change to first reply sample. Repeat after
    playback and verify the device state and spoken result agree.
 
-[agent]: https://github.com/veeso/esp-agent/tree/8db97faf294d961e213babf9cf8dd5116cb968a5#embedding-models
+[agent]: https://github.com/veeso/esp-agent/blob/v0.8.0/docs/src/models.md
 [mn5]: https://github.com/espressif/esp-sr/tree/bb552f1a559396a17681299cb3e199a0f1a4520a/model/multinet_model/mn5q8_en
 [multinet]: https://docs.espressif.com/projects/esp-sr/en/latest/esp32s3/speech_command_recognition/README.html
 [pico]: https://github.com/DiUS/esp-picotts/tree/4ff043750e937587194a5cfc7c8b1bfe494183ae

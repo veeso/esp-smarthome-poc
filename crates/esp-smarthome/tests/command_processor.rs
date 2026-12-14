@@ -1,4 +1,4 @@
-//! Interprets lamp and timer commands through esp-agent with potion-base-2M and records their effects.
+//! Interprets lamp and timer commands through esp-agent with usem-500k-en and records their effects.
 
 use esp_agent::model::{Model, model};
 use esp_agent::turns::{TargetCatalog, TargetId, targets};
@@ -7,7 +7,7 @@ use esp_smarthome::lamps::{BLUE_LAMP, LAMPS, RED_LAMP};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
 use esp_smarthome::timers::{TimeUnit, TimerCommand, TimerControl, TimerDuration, TimerError};
 
-static POTION: Model = model!("../../models/potion-base-2M");
+static USEM: Model = model!("../../models/usem-500k-en", encoding = "int8-row");
 
 /// One lamp, so “the lamp” names it.
 static ONE_LAMP: TargetCatalog = targets! {
@@ -58,14 +58,14 @@ fn processor(
     catalog: &TargetCatalog,
     lamps: RecordingLamps,
 ) -> CommandProcessor<'_, RecordingLamps, RecordingTimers> {
-    CommandProcessor::new(POTION, catalog, lamps, RecordingTimers::default())
+    CommandProcessor::new(USEM, catalog, lamps, RecordingTimers::default())
 }
 
 /// A processor over the real lamps, with `timers`.
 fn timer_processor(
     timers: RecordingTimers,
 ) -> CommandProcessor<'static, RecordingLamps, RecordingTimers> {
-    CommandProcessor::new(POTION, &LAMPS, RecordingLamps::default(), timers)
+    CommandProcessor::new(USEM, &LAMPS, RecordingLamps::default(), timers)
 }
 
 /// Sends a transcript; every transcript must get exactly one reply.
@@ -111,6 +111,10 @@ fn should_reply_unknown_command_without_switching() {
         "what time is it",
         "turn on",
         "dim the red lamp",
+        "toggle the red lamp",
+        "activate the blue lamp",
+        "deactivate the red lamp",
+        "move the red lamp",
     ] {
         assert_eq!(
             say(&mut processor, text),
@@ -147,17 +151,25 @@ fn should_reply_failure_when_the_switch_fails() {
 
 #[test]
 fn should_ask_which_lamp_and_switch_the_answer() {
-    let mut processor = processor(&LAMPS, RecordingLamps::default());
-    assert_eq!(
-        say(&mut processor, "turn on the lamp"),
-        question("Which lamp, the red lamp or the blue lamp?"),
-    );
-    assert_eq!(processor.lamps().switched, [] as [(TargetId, Action); 0]);
-    assert_eq!(
-        say(&mut processor, "the blue one"),
-        closing("Blue lamp turned on")
-    );
-    assert_eq!(processor.lamps().switched, [(BLUE_LAMP, Action::TurnOn)]);
+    for text in ["turn on the lamp", "turn on the lamps"] {
+        let mut processor = processor(&LAMPS, RecordingLamps::default());
+        assert_eq!(
+            say(&mut processor, text),
+            question("Which lamp, the red lamp or the blue lamp?"),
+            "{text}"
+        );
+        assert!(processor.lamps().switched.is_empty(), "{text}");
+        assert_eq!(
+            say(&mut processor, "the blue one"),
+            closing("Blue lamp turned on"),
+            "{text}"
+        );
+        assert_eq!(
+            processor.lamps().switched,
+            [(BLUE_LAMP, Action::TurnOn)],
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -458,6 +470,8 @@ fn should_understand_misheard_commands() {
         ("turn on the red lamb", "Red lamp turned on"),
         ("tarn off the blue lamp", "Blue lamp turned off"),
         ("switch on the red lamp", "Red lamp turned on"),
+        ("switch off the blue lamp", "Blue lamp turned off"),
+        ("turn on the blew lamp", "Blue lamp turned on"),
     ] {
         let mut processor = timer_processor(RecordingTimers::default());
         assert_eq!(say(&mut processor, text), closing(reply), "{text}");

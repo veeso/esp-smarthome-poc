@@ -1,6 +1,6 @@
 # Wire the voice-controlled lamp
 
-This is the proposed bench wiring for the **ESP32-S3-DevKitC-1-N32R16V**,
+This is the proposed bench wiring for the **ESP32-S3-DevKitC-1-N16R8**,
 an INMP441 microphone breakout, a MAX98357A mono amplifier breakout, an
 8 Ω speaker, a red and a blue lamp LED and a green listening LED. The pin
 assignments, including the lamp LEDs on GPIO8 and GPIO13, await a hardware
@@ -13,8 +13,9 @@ Use the [parts list](hardware.md) to identify the modules.
 
 Unplug USB while fitting jumpers. Use the DevKit's USB port as the sole
 supply. Match the **printed pin labels** on each breakout. The J1 positions
-below refer to Espressif's DevKitC-1 v1.1 header. GPIO35–37 serve the
-module's octal memory. [DevKitC-1 header and power options][board]
+below refer to Espressif's DevKitC-1 v1.1 header. The N32R16V uses the same
+header and pins. GPIO35–37 serve the octal PSRAM on both boards.
+[DevKitC-1 header and power options][board]
 
 | DevKit pin | J1 position | Connect to                                           |
 | ---------- | ----------- | ---------------------------------------------------- |
@@ -61,9 +62,9 @@ for fitted pull-ups before adding resistors. [ESP32-S3 I²C guide][i2c]
 
 1. Connect USB. Measure amp SD/MODE relative to GND with reset held and
    again after release: expect less than 0.16 V in both cases. Run
-   `just run`, which writes the model and the firmware, with the ESP toolchain
-   loaded and the speech models downloaded. The current firmware prints its
-   greeting and listens for “smart home”. [Toolchain setup][setup]
+   `just run n16r8`, which writes the speech models and the firmware, with the
+   ESP toolchain loaded and the speech models downloaded. The current firmware
+   prints its greeting and listens for “smart home”. [Toolchain setup][setup]
 2. Check that the red LED on GPIO8 and the blue LED on GPIO13 start off. Say
    “smart home” and then “turn on the red lamp”: only the red LED lights, and
    the green indicator on GPIO11 is not affected by it. Do the same with “turn
