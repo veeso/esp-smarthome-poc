@@ -20,6 +20,10 @@
 //! `TimerService → VoiceInput → SpeechOutput → VoiceInput`.
 
 #![no_std]
+#![expect(
+    clippy::multiple_crate_versions,
+    reason = "esp-agent-pack depends on two versions of syn through half and its macros"
+)]
 
 extern crate alloc;
 

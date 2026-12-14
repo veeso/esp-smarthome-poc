@@ -36,7 +36,7 @@ mod timer_service;
 mod voice_input;
 
 use embassy_executor::Spawner;
-use esp_agent::Model;
+use esp_agent::model::Model;
 use esp_backtrace as _;
 use esp_bootloader_esp_idf::partitions::FlashStorage;
 use esp_hal::clock::CpuClock;

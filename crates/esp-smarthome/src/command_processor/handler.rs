@@ -4,9 +4,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use esp_agent::{
-    Command, Embedder, TargetCatalog, TargetId, TargetLookup as _, TargetMatch, TargetSelector,
-    TurnHandler, Vocabulary,
+use esp_agent::model::Embedder;
+use esp_agent::turns::{
+    Command, TargetCatalog, TargetId, TargetLookup as _, TargetMatch, TargetSelector, TurnHandler,
+    Vocabulary,
 };
 
 use super::action::TimerOperation;

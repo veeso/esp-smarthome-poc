@@ -6,7 +6,8 @@
 
 use core::{fmt, hint};
 
-use esp_agent::{Conversation, Embedder, Model, TargetCatalog, TargetId, TurnOutcome};
+use esp_agent::model::{Embedder, Model};
+use esp_agent::turns::{Conversation, TargetCatalog, TargetId, TurnOutcome};
 
 use self::handler::Turn;
 use self::reply::Answer;
@@ -58,7 +59,8 @@ where
     /// # Examples
     ///
     /// ```
-    /// use esp_agent::{Model, TargetCatalog, TargetId, model, targets};
+    /// use esp_agent::model::{Model, model};
+    /// use esp_agent::turns::{TargetCatalog, TargetId, targets};
     /// use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
     /// use esp_smarthome::protocol::Request;
     /// use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};

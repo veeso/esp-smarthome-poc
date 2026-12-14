@@ -9,7 +9,7 @@ Wake detection reuses the Oído models, so it adds no model of its own.
 The estimate covers the planned image with agent dispatch and speech playback.
 
 The current controller release, with the PicoTTS voice and the esp-agent
-command processor, occupies **1,943,568 bytes** of the 4,128,768-byte factory
+command processor, occupies **2,057,024 bytes** of the 4,128,768-byte factory
 partition of `crates/esp-smarthome-poc/partitions.csv`. With both Oído models
 embedded, as before they moved to their own partitions, the image took
 9,185,504 bytes.
@@ -28,7 +28,7 @@ espflash save-image --chip esp32s3 --flash-size 32mb \
 wc -c "$image_dir/controller.bin"
 ```
 
-The potion-base-2M model, 8,015,136 bytes packed with `esp-agent-pack`, is
+The potion-base-2M model, 8,015,160 bytes packed with `esp-agent-pack`, is
 not in the image. It lives in the 8 MiB `model` data partition at 16 MiB,
 which `just run` writes before the firmware. At boot the firmware copies the
 packed model into PSRAM before anything else allocates there. The load time and

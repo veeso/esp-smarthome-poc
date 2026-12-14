@@ -4,7 +4,7 @@
 //! blue lamp, which are the red and the blue LED of the board. [`LAMPS`] names
 //! them for the command processor, and [`Lamps`] switches them.
 
-use esp_agent::{TargetCatalog, TargetId, targets};
+use esp_agent::turns::{TargetCatalog, TargetId, targets};
 
 use crate::command_processor::{Action, LampSwitch, SwitchError};
 
@@ -94,7 +94,7 @@ where
 mod tests {
     use alloc::vec;
 
-    use esp_agent::TargetMatch;
+    use esp_agent::turns::TargetMatch;
 
     use super::{BLUE_LAMP, LAMPS, LampSwitch as _, Lamps, Power, RED_LAMP};
     use crate::command_processor::{Action, SwitchError};
