@@ -105,7 +105,8 @@ fn should_deliver_each_expiration_once_and_cancel_other_timers_while_the_queue_i
 
 #[test]
 fn should_acknowledge_voice_commands_and_cancel_the_oldest_matching_duration() {
-    use esp_agent::{Model, TargetId, model};
+    use esp_agent::model::{Model, model};
+    use esp_agent::turns::TargetId;
     use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
     use esp_smarthome::lamps::LAMPS;
     use esp_smarthome::protocol::Request;

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use esp_agent::{Model, model};
+use esp_agent::model::{Model, model};
 use esp_smarthome::command_processor::{CommandProcessor, SwitchError};
 use esp_smarthome::lamps::{LAMPS, Lamps, Power};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};

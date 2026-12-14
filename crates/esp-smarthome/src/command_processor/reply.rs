@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use esp_agent::{TargetCatalog, TargetId, TurnOutcome};
+use esp_agent::turns::{TargetCatalog, TargetId, TurnOutcome};
 
 use super::handler::{Failure, Switched};
 use crate::protocol::{Next, SpokenReply};
@@ -134,7 +134,7 @@ fn need_target(missing: Option<&str>) -> String {
 mod tests {
     use alloc::vec;
 
-    use esp_agent::{TargetCatalog, TurnOutcome, targets};
+    use esp_agent::turns::{TargetCatalog, TurnOutcome, targets};
 
     use super::{Answer, reply};
     use crate::command_processor::Action;

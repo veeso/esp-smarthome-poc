@@ -5,7 +5,7 @@
 
 use alloc::boxed::Box;
 
-use esp_agent::Model;
+use esp_agent::model::Model;
 use esp_smarthome::command_processor::CommandProcessor;
 use esp_smarthome::lamps::{LAMPS, Lamps};
 use esp_smarthome::services::process_request;

@@ -1,6 +1,7 @@
 //! Interprets lamp and timer commands through esp-agent with potion-base-2M and records their effects.
 
-use esp_agent::{Model, TargetCatalog, TargetId, model, targets};
+use esp_agent::model::{Model, model};
+use esp_agent::turns::{TargetCatalog, TargetId, targets};
 use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
 use esp_smarthome::lamps::{BLUE_LAMP, LAMPS, RED_LAMP};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};

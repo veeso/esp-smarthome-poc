@@ -1,6 +1,6 @@
 //! The voice commands that the controller understands.
 
-use esp_agent::TurnCommands;
+use esp_agent::turns::TurnCommands;
 
 use crate::timers::TimerDuration;
 
@@ -17,19 +17,19 @@ pub enum Action {
 ///
 /// “it” refers to the last lamp, and “cancel” or “never mind” drops a pending
 /// question. A timer is a target named “timer” next to the lamps, because every
-/// phrase of esp-agent 0.6 names a target.
+/// phrase of esp-agent 0.8 names a target.
 ///
 /// # Examples
 ///
 /// ```
-/// use esp_agent::TurnCommands as _;
+/// use esp_agent::turns::TurnCommands as _;
 /// use esp_smarthome::command_processor::VoiceCommand;
 ///
 /// let command = VoiceCommand::parse_command("Turn the red lamp off.");
 /// assert_eq!(command.map(|command| command.action), Some(VoiceCommand::TurnOff));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, TurnCommands)]
-#[commands(previous = "it", cancel("cancel", "never mind"))]
+#[commands(crate = ::esp_agent::turns, previous = "it", cancel("cancel", "never mind"))]
 pub enum VoiceCommand {
     /// Turns a lamp on.
     #[command("turn on {target}", "turn {target} on")]
@@ -78,6 +78,7 @@ pub enum VoiceCommand {
 /// Recognizes the requested operation independently of the timer name and duration.
 /// The target capture consumes the rest of the request without scoring its words.
 #[derive(Clone, Copy, PartialEq, Eq, TurnCommands)]
+#[commands(crate = ::esp_agent::turns)]
 pub(super) enum TimerOperation {
     #[command("set {target}", "start {target}", "sat {target}", "star {target}")]
     Start,
@@ -97,7 +98,7 @@ impl Action {
 
 #[cfg(test)]
 mod tests {
-    use esp_agent::TurnCommands as _;
+    use esp_agent::turns::TurnCommands as _;
 
     use super::VoiceCommand;
 

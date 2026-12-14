@@ -11,7 +11,7 @@ use alloc::vec;
 use core::fmt;
 
 use embassy_time::Instant;
-use esp_agent::{Model, ModelError};
+use esp_agent::model::{Model, ModelError};
 use esp_bootloader_esp_idf::partitions::{self, FlashRegion, FlashStorage, PartitionEntry};
 use esp_smarthome::model_image::{HEADER_LEN, image_len};
 use log::info;
@@ -69,13 +69,7 @@ impl fmt::Display for LoadError {
 /// - [`LoadError::Image`] when the partition does not hold a model image.
 pub fn load(flash: &mut FlashStorage<'_>, partition: PartitionEntry) -> Result<Model, LoadError> {
     let started = Instant::now();
-    let mut region = partition.as_flash_region(flash).map_err(LoadError::Read)?;
-    let len = read_image_len(&mut region, partition.offset())?;
-
-    // The 8 MiB do not fit internal RAM, so the allocator places them in PSRAM.
-    let mut bytes = vec![0u8; len].into_boxed_slice();
-    region.read(0, &mut bytes).map_err(LoadError::Read)?;
-    let bytes: &'static [u8] = Box::leak(bytes);
+    let bytes = read_image(flash, partition)?;
     let model = Model::from_bytes(bytes).map_err(LoadError::Image)?;
 
     info!(
@@ -86,6 +80,23 @@ pub fn load(flash: &mut FlashStorage<'_>, partition: PartitionEntry) -> Result<M
         dim = model.dim(),
     );
     Ok(model)
+}
+
+/// Copies the packed image from flash into PSRAM and leaks it.
+///
+/// It is a function of its own to keep its buffers out of the stack frame of [`load`].
+#[inline(never)]
+fn read_image(
+    flash: &mut FlashStorage<'_>,
+    partition: PartitionEntry,
+) -> Result<&'static [u8], LoadError> {
+    let mut region = partition.as_flash_region(flash).map_err(LoadError::Read)?;
+    let len = read_image_len(&mut region, partition.offset())?;
+
+    // The 8 MiB do not fit internal RAM, so the allocator places them in PSRAM.
+    let mut bytes = vec![0u8; len].into_boxed_slice();
+    region.read(0, &mut bytes).map_err(LoadError::Read)?;
+    Ok(Box::leak(bytes))
 }
 
 /// Reads the packed image length before allocating its buffer in PSRAM.

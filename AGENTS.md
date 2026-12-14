@@ -189,7 +189,7 @@ The local recipes expect:
 - The standard Rust toolchain 1.100 with `clippy` and `llvm-tools-preview`.
 - espflash.
 - just.
-- esp-agent-pack 0.6 for the chip builds and for flashing the controller.
+- esp-agent-pack 0.8 for the chip builds and for flashing the controller.
 - curl and shasum for `just download_oido_assets` and
   `just download_agent_model`.
 - A C compiler for the computer, which builds PicoTTS for the computer targets.

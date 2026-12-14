@@ -126,8 +126,11 @@ packer.
 ```sh
 cargo install espup espflash --locked
 espup install --toolchain-version 1.100.0.0
-cargo install --locked esp-agent-pack --version 0.6.0
+cargo install --locked esp-agent-pack --version 0.8.0
 ```
+
+If you installed an older `esp-agent-pack`, run its install command again. The
+controller does not load the images that older versions write.
 
 Load the ESP environment in each shell before building or flashing firmware.
 

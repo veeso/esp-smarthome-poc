@@ -2,7 +2,7 @@
 
 use alloc::vec;
 
-use esp_agent::{TargetCatalog, TargetId, TargetLookup, TargetMatch, targets};
+use esp_agent::turns::{TargetCatalog, TargetId, TargetLookup, TargetMatch, targets};
 
 /// The identity of the timer, which no lamp of a catalog uses.
 const TIMER: TargetId = TargetId::MAX;
