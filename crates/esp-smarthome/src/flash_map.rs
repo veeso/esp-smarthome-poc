@@ -220,10 +220,10 @@ mod tests {
 
     #[test]
     fn controller_layout_fits_after_image_and_psram() {
-        // About 2 MB of image (32 pages) plus 16 MiB of PSRAM (256 pages), with
-        // the whole oido_am and oido_lm partitions.
+        // A full factory partition (63 pages) plus 16 MiB of PSRAM (256 pages),
+        // with the whole oido_am and oido_lm partitions.
         let windows = plan(
-            32 + 256,
+            63 + 256,
             512,
             [
                 Region {

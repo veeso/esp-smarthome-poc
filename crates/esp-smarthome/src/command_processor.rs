@@ -27,9 +27,9 @@ pub const MEMORY: usize = 4;
 
 /// The lowest similarity at which esp-agent accepts a transcript as a command.
 ///
-/// It was measured with potion-base-2M. At 0.25 “dim the red lamp” turns the lamp
-/// off, and at 0.45 “switch on the red lamp” fails.
-const MIN_SIMILARITY: f32 = 0.35;
+/// It was measured with INT8 usem-500k-en. At 0.40 “toggle the red lamp” turns the
+/// lamp off, and at 0.46 “switch on the red lamp” fails.
+const MIN_SIMILARITY: f32 = 0.43;
 
 /// Understands lamp and timer commands and answers each transcript with one reply.
 ///
@@ -65,7 +65,7 @@ where
     /// use esp_smarthome::protocol::Request;
     /// use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};
     ///
-    /// static POTION: Model = model!("../../models/potion-base-2M");
+    /// static USEM: Model = model!("../../models/usem-500k-en", encoding = "int8-row");
     /// static LAMPS: TargetCatalog = targets! { device Desk = 1, "desk lamp" {} };
     ///
     /// struct DeskLamp { on: bool }
@@ -85,7 +85,7 @@ where
     ///     }
     /// }
     ///
-    /// let mut processor = CommandProcessor::new(POTION, &LAMPS, DeskLamp { on: false }, NoTimers);
+    /// let mut processor = CommandProcessor::new(USEM, &LAMPS, DeskLamp { on: false }, NoTimers);
     /// let request = Request::Transcript("turn on the desk lamp".into());
     /// let reply = embassy_futures::block_on(processor.handle(request)).unwrap();
     /// assert_eq!(reply.text, "Desk lamp turned on");

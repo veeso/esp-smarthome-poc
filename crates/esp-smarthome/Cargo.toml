@@ -24,7 +24,7 @@ embassy-sync = { workspace = true }
 esp-agent = { workspace = true, features = ["turns"] }
 
 [dev-dependencies]
-esp-agent-pack = { workspace = true }
+esp-agent = { workspace = true, features = ["int8"] }
 picotts = { workspace = true }
 
 [lints]

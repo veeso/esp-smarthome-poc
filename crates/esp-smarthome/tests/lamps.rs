@@ -10,7 +10,7 @@ use esp_smarthome::lamps::{LAMPS, Lamps, Power};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
 use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};
 
-static POTION: Model = model!("../../models/potion-base-2M");
+static USEM: Model = model!("../../models/usem-500k-en", encoding = "int8-row");
 
 /// The LEDs of the board. `VoiceInput` owns the green one, so lamp commands
 /// must never change it.
@@ -88,7 +88,7 @@ fn converse(board: &Rc<RefCell<Board>>, script: &[Request]) -> Vec<Option<Spoken
         SimulatedLamp::new(board, Color::Red),
         SimulatedLamp::new(board, Color::Blue),
     );
-    let mut processor = CommandProcessor::new(POTION, &LAMPS, lamps, NoTimers);
+    let mut processor = CommandProcessor::new(USEM, &LAMPS, lamps, NoTimers);
     script
         .iter()
         .cloned()

@@ -1,31 +1,22 @@
-//! Finds the three model partitions required at controller boot.
+//! Finds the two speech model partitions required at controller boot.
 
 use crate::flash_map::Region;
 
-/// Flash locations of the controller's command and speech models.
-#[derive(Debug)]
-pub struct ModelPartitions {
-    /// Packed command model copied into PSRAM.
-    pub command: Region,
-    /// Oído acoustic and language models, in mapping order.
-    pub speech: [Region; 2],
-}
-
-/// Looks up each required model in the controller's partition table.
+/// Looks up the Oído acoustic and language models in the controller's partition table.
+///
+/// The regions come in mapping order, acoustic model first. The command model is
+/// part of the firmware image and has no partition.
 ///
 /// # Panics
 ///
 /// Panics with the missing label and provisioning command if a partition is absent.
-pub fn find(lookup: impl Fn(&str) -> Option<Region>) -> ModelPartitions {
+pub fn find(lookup: impl Fn(&str) -> Option<Region>) -> [Region; 2] {
     let required = |label| {
         lookup(label).unwrap_or_else(|| {
             panic!("missing `{label}` partition; provision the controller with `just run`")
         })
     };
-    ModelPartitions {
-        command: required("model"),
-        speech: [required("oido_am"), required("oido_lm")],
-    }
+    [required("oido_am"), required("oido_lm")]
 }
 
 #[cfg(test)]
@@ -34,11 +25,7 @@ mod tests {
     use crate::flash_map::Region;
 
     #[test]
-    fn assigns_each_model_its_labeled_region() {
-        let command = Region {
-            offset: 0x30000,
-            len: 30,
-        };
+    fn returns_the_speech_regions_in_mapping_order() {
         let acoustic = Region {
             offset: 0x10000,
             len: 10,
@@ -49,13 +36,11 @@ mod tests {
         };
         let partitions = find(|label| match label {
             "oido_lm" => Some(language),
-            "model" => Some(command),
             "oido_am" => Some(acoustic),
             _ => None,
         });
 
-        assert_eq!(partitions.command, command);
-        assert_eq!(partitions.speech, [acoustic, language]);
+        assert_eq!(partitions, [acoustic, language]);
     }
 
     #[test]
@@ -63,11 +48,7 @@ mod tests {
         expected = "missing `oido_am` partition; provision the controller with `just run`"
     )]
     fn missing_acoustic_partition_names_recovery_command() {
-        find(|label| {
-            ["model", "oido_lm"]
-                .contains(&label)
-                .then_some(Region { offset: 0, len: 1 })
-        });
+        find(|label| (label == "oido_lm").then_some(Region { offset: 0, len: 1 }));
     }
 
     #[test]
@@ -75,10 +56,6 @@ mod tests {
         expected = "missing `oido_lm` partition; provision the controller with `just run`"
     )]
     fn missing_language_partition_names_recovery_command() {
-        find(|label| {
-            ["model", "oido_am"]
-                .contains(&label)
-                .then_some(Region { offset: 0, len: 1 })
-        });
+        find(|label| (label == "oido_am").then_some(Region { offset: 0, len: 1 }));
     }
 }

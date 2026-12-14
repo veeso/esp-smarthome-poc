@@ -931,7 +931,6 @@ dependencies = [
  "embassy-futures",
  "embassy-sync 0.8.0",
  "esp-agent",
- "esp-agent-pack",
  "picotts",
 ]
 

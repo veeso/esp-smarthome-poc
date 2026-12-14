@@ -1,6 +1,6 @@
 //! The `CommandProcessor` task.
 //!
-//! Every transcript goes to esp-agent with the potion-base-2M model. A timer request
+//! Every transcript goes to esp-agent with the usem-500k-en model. A timer request
 //! goes on to the timer service, and the task speaks its acknowledged outcome.
 
 use alloc::boxed::Box;

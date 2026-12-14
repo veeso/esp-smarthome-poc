@@ -16,7 +16,7 @@ description = "ESP32-S3 firmware of the smart home proof of concept"
 embassy-executor = { workspace = true }
 embassy-sync = { workspace = true }
 embassy-time = { workspace = true }
-esp-agent = { workspace = true }
+esp-agent = { workspace = true, features = ["int8"] }
 esp-alloc = { workspace = true, features = ["esp32s3"] }
 esp-backtrace = { workspace = true, features = ["esp32s3", "log-04", "panic-handler"] }
 esp-bootloader-esp-idf = { workspace = true, features = ["esp32s3", "log-04", "unstable-hal"] }

@@ -64,8 +64,8 @@ synchronized:
 - `crates/esp-smarthome-poc/src/main.rs` is the firmware entry point.
   `voice_input.rs` connects the indicator and listener under `voice_input/`
   to the library's capture and playback sequencing. `partition.rs` reads the
-  partition table once and finds the three model partitions by label.
-  `agent_model.rs` loads the command model from its partition, and
+  partition table once and finds the two Oído partitions by label.
+  `agent_model.rs` embeds the command model, and
   `speech_models.rs` maps the Oído models from the `oido_am`
   and `oido_lm` partitions with the one `unsafe` function in
   `speech_models/flash_map.rs`. `command_processor/led_lamp.rs` drives the red
@@ -94,10 +94,10 @@ synchronized:
   directory. The controller flashes the models to the `oido_am` and `oido_lm`
   partitions, and the microphone demo and its bench example embed them. The
   bench example also needs the clips.
-- The potion-base-2M embedding model is downloaded into the ignored
-  `models/potion-base-2M/` directory. The host build, test, coverage and Clippy
-  recipes download it first. The host tests embed it with `model!`, and the
-  controller loads it from the `model` partition at boot.
+- The usem-500k-en embedding model is downloaded into the ignored
+  `models/usem-500k-en/` directory. The host build, test, coverage and Clippy
+  recipes download it first, and so do the chip build, Clippy and rustdoc
+  recipes. The host tests and the controller embed it with `model!`.
 - `.cargo/config.toml` sets the default target, runner, and build flags.
   `.cargo/esp-config.toml` holds user and runtime settings such as `ESP_LOG`.
 - Put logic that does not touch hardware in the library, so it can be tested.
@@ -109,21 +109,19 @@ synchronized:
 - Avoid `std`; use `core` and embedded-friendly crates.
 - `alloc` is enabled. If allocations fail, adjust the heap sizes in the
   shared speech runtime's `heap.rs`.
-- `just run` flashes the controller to the N32R16V with the controller
-  partition table and opens the monitor. The controller supports no other
-  board.
-- Every chip build packs potion-base-2M with `esp-agent-pack`. `just run`
-  writes the Oído models to the `oido_am` and `oido_lm` partitions and the
-  packed model to the `model` partition before the firmware.
-  `just flash_oido_models` rewrites only the speech models, and
-  `just flash_agent_model` rewrites only the command model.
+- `just run <board>` flashes the controller with the controller partition
+  table and opens the monitor; `<board>` is `n16r8` (the main board) or
+  `n32r16v`.
+- The command model is compiled into the firmware. `just run` writes the Oído
+  models to the `oido_am` and `oido_lm` partitions before the firmware.
+  `just flash_oido_models` rewrites only the speech models.
 - `just run_mic_demo <board>` flashes the microphone demo and opens the
   monitor; `<board>` is `n16r8` or `n32r16v`.
 - `just run_speaker_demo <board>` flashes the speaker demo and opens the
   monitor; `<board>` is `n16r8` or `n32r16v`.
 - Run `git submodule update --init` once before building, because `picotts`
   compiles the submodule.
-- Chip recipes download the Oído assets and potion-base-2M themselves.
+- Chip recipes download the Oído assets and usem-500k-en themselves.
 
 ## Rust conventions
 
@@ -152,9 +150,8 @@ just build
 just build_s3
 just build_host
 just release
-just run
+just run n16r8
 just flash_oido_models
-just flash_agent_model
 just run_mic_demo n16r8
 just run_speaker_demo n16r8
 just monitor
@@ -189,7 +186,6 @@ The local recipes expect:
 - The standard Rust toolchain 1.100 with `clippy` and `llvm-tools-preview`.
 - espflash.
 - just.
-- esp-agent-pack 0.8 for the chip builds and for flashing the controller.
 - curl and shasum for `just download_oido_assets` and
   `just download_agent_model`.
 - A C compiler for the computer, which builds PicoTTS for the computer targets.
