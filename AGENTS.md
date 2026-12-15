@@ -36,6 +36,10 @@ synchronized:
 - Keep changes scoped to the requested task and preserve unrelated user work.
 - Use existing project patterns before adding new abstractions.
 - Add or update focused tests before changing behavior.
+- Tests are the verification. Never plan, request, or list a run on a board,
+  such as flashing the firmware or speaking to it, after an implementation. Do
+  not make a pull request a draft for it. Only a change to the wiring, pins, or
+  board hardware needs a board, and then the user decides.
 - Update user documentation when commands, public APIs, configuration, or
   workflows change.
 - Use `git`; never use `jj` or git worktrees.

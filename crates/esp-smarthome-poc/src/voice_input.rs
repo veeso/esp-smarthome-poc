@@ -53,9 +53,10 @@ impl Service {
         let second_core: &'static SecondCore = Box::leak(Box::new(SecondCore::start(cpu_control)));
         let stt = SpeechToText::load(second_core, models.acoustic, models.language).unwrap_or_else(
             |error| {
-                if error.is_fixed_by_flashing() {
-                    panic!("{error}; write the models and the firmware with `just run`")
-                }
+                assert!(
+                    !error.is_fixed_by_flashing(),
+                    "{error}; write the models and the firmware with `just run`"
+                );
                 panic!("speech engine failed to load: {error}")
             },
         );

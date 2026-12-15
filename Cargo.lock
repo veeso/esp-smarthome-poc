@@ -626,19 +626,20 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "esp-agent"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c337b38f6a71465057b4621b4d67b98044c53ba773f846eb57bd5fcf1ff09da"
+checksum = "8b1a7c0e23c19e0dd9c7405b66203cff5b4507cde814234355344604ea9e1cda"
 dependencies = [
  "esp-agent-model",
+ "esp-agent-ranking",
  "esp-agent-turns",
 ]
 
 [[package]]
 name = "esp-agent-model"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdd44f4a403b04ec3f99dd782e3236e062254e62a6a6643a72a5bf0729fb6ba8"
+checksum = "ce3b8319b811fe32ad9628347723e9d2fbaaa146d6f167b01ab4174e5fc48a76"
 dependencies = [
  "esp-agent-model-macros",
  "libm",
@@ -648,9 +649,9 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-model-macros"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b0b0a93c1db77ee82021e1e60ad9ddc674870d5e08721a15fdd1bd8694cf3be"
+checksum = "d40caa2b263d4d21a398176c91d9edd55881acccfb035df7ced3d3822bb36f7e"
 dependencies = [
  "esp-agent-pack",
  "proc-macro2",
@@ -660,9 +661,9 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-pack"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "def683a200a15ce9ee2ce8c83895dd39bf73f6d510a3a656ade6bb9cc7e46828"
+checksum = "0d068babf0c18b24f85b1fcf8d3dcefcb6bd4019ae09536611cee5159cea5595"
 dependencies = [
  "half",
  "serde",
@@ -671,26 +672,37 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-patterns"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00386a7694d4f60695b9addf3346fd60eb7f1ec9db66f59bd56034c8e98cb036"
+checksum = "3fecec65a48bd3f87d4c5b3138c82f04d641fcb262561c7085c29f28b539afff"
+
+[[package]]
+name = "esp-agent-ranking"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e86f446853bd39bc73d1e2ee912b3ccb216962b3df1b99d7d8180de552db4ec"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "esp-agent-turns"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2e5e82fb1fa2e346aa3484b98f53e0de6687665b1346f472366b8ab8f64fc0e"
+checksum = "33a548fc5f51eac497da5ca079392d0eb34327ab6687556ac3abade50ac0a99c"
 dependencies = [
  "esp-agent-model",
  "esp-agent-patterns",
+ "esp-agent-ranking",
  "esp-agent-turns-macros",
+ "unicase",
 ]
 
 [[package]]
 name = "esp-agent-turns-macros"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f125a9fd7cde7068f6dee912c915c288b7496429c297bf6f7a79351abb4612c5"
+checksum = "844ed1f2ed67de798e2bf251de902865fd0d4ebcdfd608fd13b6646ea53f116b"
 dependencies = [
  "esp-agent-patterns",
  "proc-macro-crate",
@@ -2009,6 +2021,12 @@ name = "ufmt-write"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e87a2ed6b42ec5e28cc3b94c09982969e9227600b2e3dcbc1db927a84c06bd69"
+
+[[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
 name = "unicode-ident"

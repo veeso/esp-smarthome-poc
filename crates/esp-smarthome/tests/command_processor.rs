@@ -1,13 +1,13 @@
 //! Interprets lamp and timer commands through esp-agent with usem-500k-en and records their effects.
 
-use esp_agent::model::{Model, model};
 use esp_agent::turns::{TargetCatalog, TargetId, targets};
+use esp_agent::{Agent, model};
 use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
 use esp_smarthome::lamps::{BLUE_LAMP, LAMPS, RED_LAMP};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
 use esp_smarthome::timers::{TimeUnit, TimerCommand, TimerControl, TimerDuration, TimerError};
 
-static USEM: Model = model!("../../models/usem-500k-en", encoding = "int8-row");
+static AGENT: Agent = Agent::new(model!("../../models/usem-500k-en", encoding = "int8-row"));
 
 /// One lamp, so “the lamp” names it.
 static ONE_LAMP: TargetCatalog = targets! {
@@ -58,14 +58,14 @@ fn processor(
     catalog: &TargetCatalog,
     lamps: RecordingLamps,
 ) -> CommandProcessor<'_, RecordingLamps, RecordingTimers> {
-    CommandProcessor::new(USEM, catalog, lamps, RecordingTimers::default())
+    CommandProcessor::new(&AGENT, catalog, lamps, RecordingTimers::default())
 }
 
 /// A processor over the real lamps, with `timers`.
 fn timer_processor(
     timers: RecordingTimers,
 ) -> CommandProcessor<'static, RecordingLamps, RecordingTimers> {
-    CommandProcessor::new(USEM, &LAMPS, RecordingLamps::default(), timers)
+    CommandProcessor::new(&AGENT, &LAMPS, RecordingLamps::default(), timers)
 }
 
 /// Sends a transcript; every transcript must get exactly one reply.

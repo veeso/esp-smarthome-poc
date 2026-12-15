@@ -6,8 +6,8 @@
 
 use core::{fmt, hint};
 
-use esp_agent::model::{Embedder, Model};
 use esp_agent::turns::{Conversation, TargetCatalog, TargetId, TurnOutcome};
+use esp_agent::{Agent, Query};
 
 use self::handler::Turn;
 use self::reply::Answer;
@@ -53,19 +53,20 @@ where
     S: LampSwitch,
     T: TimerControl,
 {
-    /// Creates a processor that switches the lamps of `catalog` through `lamps`
-    /// and starts and cancels timers through `timers`.
+    /// Creates a processor that understands commands with the model of `agent`,
+    /// switches the lamps of `catalog` through `lamps`, and starts and cancels
+    /// timers through `timers`.
     ///
     /// # Examples
     ///
     /// ```
-    /// use esp_agent::model::{Model, model};
+    /// use esp_agent::{Agent, model};
     /// use esp_agent::turns::{TargetCatalog, TargetId, targets};
     /// use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
     /// use esp_smarthome::protocol::Request;
     /// use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};
     ///
-    /// static USEM: Model = model!("../../models/usem-500k-en", encoding = "int8-row");
+    /// static AGENT: Agent = Agent::new(model!("../../models/usem-500k-en", encoding = "int8-row"));
     /// static LAMPS: TargetCatalog = targets! { device Desk = 1, "desk lamp" {} };
     ///
     /// struct DeskLamp { on: bool }
@@ -85,18 +86,16 @@ where
     ///     }
     /// }
     ///
-    /// let mut processor = CommandProcessor::new(USEM, &LAMPS, DeskLamp { on: false }, NoTimers);
+    /// let mut processor = CommandProcessor::new(&AGENT, &LAMPS, DeskLamp { on: false }, NoTimers);
     /// let request = Request::Transcript("turn on the desk lamp".into());
     /// let reply = embassy_futures::block_on(processor.handle(request)).unwrap();
     /// assert_eq!(reply.text, "Desk lamp turned on");
     /// assert!(processor.lamps().on);
     /// ```
     #[must_use]
-    pub fn new(model: Model, catalog: &'k TargetCatalog, lamps: S, timers: T) -> Self {
+    pub fn new(agent: &Agent, catalog: &'k TargetCatalog, lamps: S, timers: T) -> Self {
         Self {
-            conversation: Conversation::builder(Embedder::new(model))
-                .context(MEMORY)
-                .build(),
+            conversation: agent.conversation_builder().context(MEMORY).build(),
             catalog,
             lamps,
             timers,
@@ -142,7 +141,10 @@ where
             minimum,
             self.awaiting_answer,
         );
-        let outcome = self.conversation.turn(text, minimum, &mut turn);
+        let outcome = self
+            .conversation
+            .turn(Query::new(text), minimum, &mut turn)
+            .expect("semantic ranking needs no lexical index");
         let missing = turn.into_missing();
         self.awaiting_answer = matches!(outcome, TurnOutcome::Clarify(_));
         reply::reply(&outcome, missing.as_deref(), self.catalog)

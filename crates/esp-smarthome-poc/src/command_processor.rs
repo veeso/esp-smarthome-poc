@@ -5,7 +5,7 @@
 
 use alloc::boxed::Box;
 
-use esp_agent::model::Model;
+use esp_agent::Agent;
 use esp_smarthome::command_processor::CommandProcessor;
 use esp_smarthome::lamps::{LAMPS, Lamps};
 use esp_smarthome::services::process_request;
@@ -20,9 +20,9 @@ mod led_lamp;
 
 /// Answers each request with the reply to speak, if any.
 #[embassy_executor::task]
-pub async fn run(model: Model, red: Led, blue: Led) {
+pub async fn run(agent: &'static Agent, red: Led, blue: Led) {
     let mut processor = CommandProcessor::new(
-        model,
+        agent,
         &LAMPS,
         Lamps::new(LedLamp::new("red", red), LedLamp::new("blue", blue)),
         TimerClient::new(&TIMER_COMMANDS, &TIMER_OUTCOMES),
