@@ -2,14 +2,14 @@
 
 The ESP32-S3-DevKitC-1-N16R8 has **16 MiB flash and 8 MiB PSRAM**. The
 N32R16V runs the same firmware. For free-form English input, the release
-firmware with usem-500k-en and US English PicoTTS (2.58 MiB) and the Oído v2B
-models (6.89 MiB) total about **9.47 MiB**. That leaves **6.53 MiB** of the
+firmware with usem-500k-en and US English PicoTTS (2.61 MiB) and the Oído v2B
+models (6.89 MiB) total about **9.50 MiB**. That leaves **6.50 MiB** of the
 16 MiB flash for partitions and growth. Wake detection reuses the Oído models,
 so it adds no model of its own.
 
 The current controller release, with the PicoTTS voice, the esp-agent
 command processor and the embedded usem-500k-en model, occupies
-**2,707,552 bytes** (65.58%) of the 4,128,768-byte factory partition of
+**2,739,696 bytes** (66.36%) of the 4,128,768-byte factory partition of
 `crates/esp-smarthome-poc/partitions.csv`. The model data is 666,252 bytes of
 that. With both Oído models embedded, as before they moved to their own
 partitions, the image took 9,185,504 bytes.
@@ -79,7 +79,7 @@ keeps the amplifier off. It releases oversized buffers before listening again.
 
 ## What goes into flash
 
-- **Controller image, 2.58 MiB.** The measured release image is 2,707,552
+- **Controller image, 2.61 MiB.** The measured release image is 2,739,696
   bytes. It includes PicoTTS and its voice, and usem-500k-en with INT8 rows
   (666,252 bytes of model data). Count it once. [esp-agent model and firmware
   sizes][agent]
@@ -172,7 +172,7 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
    command to red lamp change, and lamp change to first reply sample. Repeat after
    playback and verify the device state and spoken result agree.
 
-[agent]: https://github.com/veeso/esp-agent/blob/v0.8.0/docs/src/models.md
+[agent]: https://github.com/veeso/esp-agent/blob/v0.9.0/docs/src/models.md
 [mn5]: https://github.com/espressif/esp-sr/tree/bb552f1a559396a17681299cb3e199a0f1a4520a/model/multinet_model/mn5q8_en
 [multinet]: https://docs.espressif.com/projects/esp-sr/en/latest/esp32s3/speech_command_recognition/README.html
 [pico]: https://github.com/DiUS/esp-picotts/tree/4ff043750e937587194a5cfc7c8b1bfe494183ae

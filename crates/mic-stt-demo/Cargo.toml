@@ -14,7 +14,6 @@ description = "ESP32-S3 demo that wakes on “smart home” and prints the trans
 
 [dependencies]
 esp-smarthome = { workspace = true }
-oido-rs = { workspace = true }
 
 [target.'cfg(target_os = "none")'.dependencies]
 embassy-executor = { workspace = true }
@@ -27,6 +26,7 @@ esp-rtos = { workspace = true, features = ["embassy", "esp-alloc", "esp32s3", "l
 esp-smarthome-hw = { workspace = true }
 esp-smarthome-speech = { workspace = true }
 log = { workspace = true }
+oido-rs = { workspace = true }
 
 [[bin]]
 name = "mic-stt-demo"

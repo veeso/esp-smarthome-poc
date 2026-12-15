@@ -4,13 +4,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use esp_agent::model::{Model, model};
+use esp_agent::{Agent, model};
 use esp_smarthome::command_processor::{CommandProcessor, SwitchError};
 use esp_smarthome::lamps::{LAMPS, Lamps, Power};
 use esp_smarthome::protocol::{Next, Request, SpokenReply};
 use esp_smarthome::timers::{TimerCommand, TimerControl, TimerError};
 
-static USEM: Model = model!("../../models/usem-500k-en", encoding = "int8-row");
+static AGENT: Agent = Agent::new(model!("../../models/usem-500k-en", encoding = "int8-row"));
 
 /// The LEDs of the board. `VoiceInput` owns the green one, so lamp commands
 /// must never change it.
@@ -88,7 +88,7 @@ fn converse(board: &Rc<RefCell<Board>>, script: &[Request]) -> Vec<Option<Spoken
         SimulatedLamp::new(board, Color::Red),
         SimulatedLamp::new(board, Color::Blue),
     );
-    let mut processor = CommandProcessor::new(USEM, &LAMPS, lamps, NoTimers);
+    let mut processor = CommandProcessor::new(&AGENT, &LAMPS, lamps, NoTimers);
     script
         .iter()
         .cloned()

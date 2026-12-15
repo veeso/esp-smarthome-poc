@@ -33,3 +33,6 @@ name = "esp-smarthome-poc"
 path = "src/main.rs"
 bench = false
 test = false
+
+[lints]
+workspace = true

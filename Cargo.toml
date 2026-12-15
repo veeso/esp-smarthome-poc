@@ -18,7 +18,7 @@ embassy-futures = "0.1"
 embassy-sync = "0.8"
 embassy-time = "0.5"
 embedded-io = "0.7"
-esp-agent = { version = "0.8", default-features = false }
+esp-agent = { version = "0.9", default-features = false }
 esp-alloc = "0.12"
 esp-backtrace = "0.21"
 esp-bootloader-esp-idf = "0.7"

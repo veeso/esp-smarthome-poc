@@ -5,9 +5,10 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use esp_agent::model::Embedder;
+use esp_agent::ranking::SearchError;
 use esp_agent::turns::{
     Command, TargetCatalog, TargetId, TargetLookup as _, TargetMatch, TargetSelector, TurnHandler,
-    Vocabulary,
+    TurnQuery, Vocabulary,
 };
 
 use super::action::TimerOperation;
@@ -88,23 +89,24 @@ where
         input: &'a str,
         embedder: &Embedder,
         min_similarity: f32,
-    ) -> Option<Command<'a, VoiceCommand>> {
+        query: &TurnQuery<'_>,
+    ) -> Result<Option<Command<'a, VoiceCommand>>, SearchError> {
         self.missing.set(None);
         let line = without_please(input);
         let vocabulary = Vocabulary::<VoiceCommand>::derived();
         let command = vocabulary
-            .parse_turn(line, embedder, min_similarity, &self.targets)
+            .parse_turn(line, embedder, min_similarity, query, &self.targets)?
             .filter(|command| fits(command, line, self.transcript, embedder));
         if command.is_some() || !self.pending || min_similarity < 1.0 {
-            return command;
+            return Ok(command);
         }
         // A pending question gets exact commands only, but a timer command is never
         // an answer to it, so it is ranked as it is without a question.
-        vocabulary
-            .parse_turn(line, embedder, self.minimum, &self.targets)
+        Ok(vocabulary
+            .parse_turn(line, embedder, self.minimum, query, &self.targets)?
             .filter(|command| {
                 is_timer_command(command) && fits(command, line, self.transcript, embedder)
-            })
+            }))
     }
 
     fn resolve_targets(&self, selector: &str) -> TargetMatch {

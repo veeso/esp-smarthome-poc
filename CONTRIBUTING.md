@@ -41,9 +41,13 @@ Run `just test_oido_artifacts` to verify that the release controller excludes
 both Oído payloads and that the microphone demo and its ESP32-S3 benchmark
 embed them.
 
-For a hardware change, include the board variant, wiring and steps used to
-test it. Use the [wiring diagram](docs/wiring.md) as the reference pin map.
-Use `just run n16r8` with the N16R8 connected to write the speech models, flash
+A software change needs no board run. The tests are its verification, and CI
+does not run the firmware on hardware either.
+
+Only a change to the wiring, the pins or the board hardware needs a board.
+Then include the board variant, wiring and steps used to test it. Use the
+[wiring diagram](docs/wiring.md) as the reference pin map. Use
+`just run n16r8` with the N16R8 connected to write the speech models, flash
 the release firmware, which embeds the command model, and open the serial
 monitor.
 

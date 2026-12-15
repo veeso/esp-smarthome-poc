@@ -66,7 +66,7 @@ impl AudioOutput for Voice {
         let start = Instant::now();
         match prepare_reply(&mut self.pcm, |pcm| {
             pcm.try_reserve_exact(RESERVED_SAMPLES)
-                .map_err(|_| picotts::Error::OutputFull)?;
+                .map_err(|_error| picotts::Error::OutputFull)?;
             self.engine.synthesize(text, pcm)
         }) {
             Ok(true) => {}

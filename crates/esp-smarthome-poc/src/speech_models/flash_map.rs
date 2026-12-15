@@ -58,6 +58,10 @@ pub unsafe fn map_partitions<const N: usize>(partitions: [Region; N]) -> [&'stat
     // only values that are already in RAM.
     let mut results = [0_i32; N];
     let mut index = 0;
+    #[expect(
+        clippy::semicolon_outside_block,
+        reason = "the last call returns nothing, so clippy::semicolon_if_nothing_returned wants the semicolon inside"
+    )]
     // SAFETY: the ROM functions only touch the cache and the MMU, and the arguments describe
     // free entries and page-aligned flash offsets, as `plan` checked.
     unsafe {
