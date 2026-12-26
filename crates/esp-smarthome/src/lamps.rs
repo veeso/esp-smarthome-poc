@@ -4,23 +4,24 @@
 //! blue lamp, which are the red and the blue LED of the board. [`LAMPS`] names
 //! them for the command processor, and [`Lamps`] switches them.
 
-use esp_agent::turns::{TargetCatalog, TargetId, targets};
+use esp_agent::entity_resolution::TargetCatalog;
+use esp_agent::turns::targets;
 
-use crate::command_processor::{Action, LampSwitch, SwitchError};
+use crate::command_processor::{Action, LampId, LampSwitch, SwitchError};
 
 /// The identity of the red lamp in [`LAMPS`].
-pub const RED_LAMP: TargetId = 1;
+pub const RED_LAMP: LampId = 1;
 
 /// The identity of the blue lamp in [`LAMPS`].
-pub const BLUE_LAMP: TargetId = 2;
+pub const BLUE_LAMP: LampId = 2;
 
 /// The lamps commands can name.
 ///
 /// The red lamp answers to “red” and “red one”, and the blue lamp to “blue” and
 /// “blue one”. “lamp” alone could mean either, so it asks which one.
-pub static LAMPS: TargetCatalog = targets! {
-    device Red = 1, "red lamp" { replies ["red", "red one"]; }
-    device Blue = 2, "blue lamp" { replies ["blue", "blue one"]; }
+pub static LAMPS: TargetCatalog<LampId> = targets! {
+    device Red = RED_LAMP, "red lamp" { aliases ["red", "red one"]; }
+    device Blue = BLUE_LAMP, "blue lamp" { aliases ["blue", "blue one"]; }
     choose "lamp" from [Red, Blue];
 };
 
@@ -81,7 +82,7 @@ impl<L> LampSwitch for Lamps<L>
 where
     L: Power,
 {
-    fn switch(&mut self, lamp: TargetId, action: Action) -> Result<(), SwitchError> {
+    fn switch(&mut self, lamp: LampId, action: Action) -> Result<(), SwitchError> {
         match lamp {
             RED_LAMP => self.red.set_power(action == Action::TurnOn),
             BLUE_LAMP => self.blue.set_power(action == Action::TurnOn),
@@ -94,7 +95,7 @@ where
 mod tests {
     use alloc::vec;
 
-    use esp_agent::turns::TargetMatch;
+    use esp_agent::entity_resolution::TargetMatch;
 
     use super::{BLUE_LAMP, LAMPS, LampSwitch as _, Lamps, Power, RED_LAMP};
     use crate::command_processor::{Action, SwitchError};

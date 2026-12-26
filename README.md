@@ -50,26 +50,53 @@ lamp to refer to, it asks you to repeat the full command with a lamp name.
 
 ### Answer a follow-up question
 
-1. Say “turn on the lamp” after waking the controller.
-2. It asks “Which lamp, the red lamp or the blue lamp?”
-3. Say “red” or “the blue one” after the question finishes. To end the
-   conversation, say “cancel” or “never mind”.
+When a command leaves something out, the controller asks for it.
+
+| You say          | The controller asks                          | Answer with    | Then                          |
+| ---------------- | -------------------------------------------- | -------------- | ----------------------------- |
+| Set a timer      | “For how long?”                              | “five minutes” | “Five-minute timer started”   |
+| Cancel the timer | “How long is the timer?”                     | “five minutes” | “Five-minute timer cancelled” |
+| Turn on          | “Which lamp, the red lamp or the blue lamp?” | “red”          | “Red lamp turned on”          |
+
+Answer after the question finishes. “Turn on the lamp” asks the same question
+as “turn on”, and you can also answer it with “the blue one”.
+
+If the controller can’t use your answer, it asks again. A new command replaces
+the unfinished one, even when the controller refuses the new command. For
+example, “stop” after “How long is the timer?” ends the question with an
+unknown command reply. While the controller asks which lamp, say the new
+command in its usual wording, such as “turn off the red lamp”. To drop the
+unfinished command, say “cancel” or “never mind”.
 
 If you name an unknown lamp, wait for the reply, then repeat the full
 command with “red lamp” or “blue lamp”.
 
 ### Set or cancel a timer
 
-| Say                            | What happens                         |
-| ------------------------------ | ------------------------------------ |
-| Set a timer for thirty seconds | Starts a 30-second timer.            |
-| Start a five-minute timer      | Starts a five-minute timer.          |
-| Cancel the five-minute timer   | Cancels a running five-minute timer. |
-| Stop the two-minute timer      | Cancels a running two-minute timer.  |
+| Say                               | What happens                         |
+| --------------------------------- | ------------------------------------ |
+| Set a timer for thirty seconds    | Starts a 30-second timer.            |
+| Start a five-minute timer         | Starts a five-minute timer.          |
+| Cancel the five-minute timer      | Cancels a running five-minute timer. |
+| Stop the two-minute timer         | Cancels a running two-minute timer.  |
+| Cancel the timer for five minutes | Cancels a running five-minute timer. |
+
+You can also give the duration in a second step: say “set a timer” or “cancel
+the timer”, and answer the question.
 
 Use one whole number from 1 to 99 and one unit (seconds, minutes, or hours).
+“A” or “an” counts as one, as in “set an hour timer” or “stop a minute timer”.
+Say the duration right after “for” or right before “timer”. “A”, “an”, “the”,
+or “my” can come before a duration that precedes “timer”, as in “set my
+ten-second timer” or “cancel a one-hour timer”. The controller
+answers “Unknown command” when another word stands next to it, as in “set a
+timer for about five minutes”, “set a timer to five minutes”, “set a timer five
+minutes”, or “set a new five-minute timer”. Such a word can also deny the
+duration, as in “set a timer for not five minutes”.
 The controller corrects small recognition mistakes, so “set a timer for fife
-minuets” still starts a five-minute timer. It can run up to four timers at once
+minuets” still starts a five-minute timer. It reads “star” as a misheard
+“start”, under the same rules: “star a five-minute timer” starts the timer, and
+“star a not five-minute timer” does not. It can run up to four timers at once
 and confirms each start or cancellation aloud, saying which timer it started or
 cancelled. To cancel a timer, give its original duration. If several timers
 started with that duration, the oldest one is cancelled first.

@@ -105,17 +105,19 @@ fn should_deliver_each_expiration_once_and_cancel_other_timers_while_the_queue_i
 
 #[test]
 fn should_acknowledge_voice_commands_and_cancel_the_oldest_matching_duration() {
-    use esp_agent::turns::TargetId;
-    use esp_agent::{Agent, model};
-    use esp_smarthome::command_processor::{Action, CommandProcessor, LampSwitch, SwitchError};
+    use esp_agent::{Embedder, model};
+    use esp_smarthome::command_processor::{
+        Action, CommandProcessor, LampId, LampSwitch, SwitchError,
+    };
     use esp_smarthome::lamps::LAMPS;
     use esp_smarthome::protocol::Request;
     use esp_smarthome::timers::{MAX_TIMERS, TimerClient};
 
-    static AGENT: Agent = Agent::new(model!("../../models/usem-500k-en", encoding = "int8-row"));
+    static EMBEDDER: Embedder =
+        Embedder::new(model!("../../models/usem-500k-en", encoding = "int8-row"));
     struct NoLamps;
     impl LampSwitch for NoLamps {
-        fn switch(&mut self, _: TargetId, _: Action) -> Result<(), SwitchError> {
+        fn switch(&mut self, _: LampId, _: Action) -> Result<(), SwitchError> {
             panic!("a timer must not switch a lamp")
         }
     }
@@ -135,7 +137,7 @@ fn should_acknowledge_voice_commands_and_cancel_the_oldest_matching_duration() {
         |slot, deadline| starts.borrow_mut().push((slot, deadline))
     ));
     let mut processor = CommandProcessor::new(
-        &AGENT,
+        EMBEDDER,
         &LAMPS,
         NoLamps,
         TimerClient::new(&commands, &outcomes),

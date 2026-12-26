@@ -17,7 +17,17 @@ pub enum Action {
 ///
 /// “it” refers to the last lamp, and “cancel” or “never mind” drops a pending
 /// question. A timer is a target named “timer” next to the lamps, because every
-/// phrase of esp-agent 0.9 names a target.
+/// phrase of esp-agent names a target.
+///
+/// A timer pattern without an article reads a duration that holds one, such as
+/// the “an hour” of “set an hour timer”. No pattern reads a duration next to
+/// another word, as in “set a timer for about five minutes”: esp-agent refuses
+/// the captured value and tries no weaker match, because the word can also deny
+/// the duration, as in “set a timer for not five minutes”.
+///
+/// “star” is spelled as a verb next to “start”, which speech recognition mishears as
+/// it. The embedding model knows the word, so it is not corrected, and a line that no
+/// pattern spells would be ranked by its meaning, past a word that denies the duration.
 ///
 /// # Examples
 ///
@@ -29,7 +39,12 @@ pub enum Action {
 /// assert_eq!(command.map(|command| command.action), Some(VoiceCommand::TurnOff));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, TurnCommands)]
-#[commands(crate = ::esp_agent::turns, previous = "it", cancel("cancel", "never mind"))]
+#[commands(
+    crate = ::esp_agent::turns,
+    previous = "it",
+    cancel("cancel", "never mind"),
+    drafts
+)]
 pub enum VoiceCommand {
     /// Turns a lamp on.
     #[command("turn on {target}", "turn {target} on")]
@@ -44,7 +59,19 @@ pub enum VoiceCommand {
         "set a {duration} {target}",
         "set an {duration} {target}",
         "start a {duration} {target}",
-        "start an {duration} {target}"
+        "start an {duration} {target}",
+        "set the {duration} {target}",
+        "set my {duration} {target}",
+        "start the {duration} {target}",
+        "start my {duration} {target}",
+        "set {duration} {target}",
+        "start {duration} {target}",
+        "star {target} for {duration}",
+        "star a {duration} {target}",
+        "star an {duration} {target}",
+        "star the {duration} {target}",
+        "star my {duration} {target}",
+        "star {duration} {target}"
     )]
     StartTimer {
         /// How long the timer runs.
@@ -54,10 +81,16 @@ pub enum VoiceCommand {
     #[command(
         "cancel the {duration} {target}",
         "cancel my {duration} {target}",
+        "cancel a {duration} {target}",
+        "cancel an {duration} {target}",
         "cancel {duration} {target}",
         "stop the {duration} {target}",
         "stop my {duration} {target}",
-        "stop {duration} {target}"
+        "stop {duration} {target}",
+        "stop a {duration} {target}",
+        "stop an {duration} {target}",
+        "cancel {target} for {duration}",
+        "stop {target} for {duration}"
     )]
     CancelTimer {
         /// How long the timer to cancel runs.
@@ -84,6 +117,9 @@ pub(super) enum TimerOperation {
     Start,
     #[command("cancel {target}", "stop {target}")]
     Cancel,
+    /// The verbs of [`VoiceCommand::UnsupportedTimer`], which act on no lamp.
+    #[command("show {target}", "reset {target}", "pause {target}")]
+    Unsupported,
 }
 
 impl Action {

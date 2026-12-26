@@ -2,14 +2,14 @@
 
 The ESP32-S3-DevKitC-1-N16R8 has **16 MiB flash and 8 MiB PSRAM**. The
 N32R16V runs the same firmware. For free-form English input, the release
-firmware with usem-500k-en and US English PicoTTS (2.61 MiB) and the Oído v2B
-models (6.89 MiB) total about **9.50 MiB**. That leaves **6.50 MiB** of the
+firmware with usem-500k-en and US English PicoTTS (2.67 MiB) and the Oído v2B
+models (6.89 MiB) total about **9.55 MiB**. That leaves **6.45 MiB** of the
 16 MiB flash for partitions and growth. Wake detection reuses the Oído models,
 so it adds no model of its own.
 
 The current controller release, with the PicoTTS voice, the esp-agent
 command processor and the embedded usem-500k-en model, occupies
-**2,739,696 bytes** (66.36%) of the 4,128,768-byte factory partition of
+**2,798,000 bytes** (67.77%) of the 4,128,768-byte factory partition of
 `crates/esp-smarthome-poc/partitions.csv`. The model data is 666,252 bytes of
 that. With both Oído models embedded, as before they moved to their own
 partitions, the image took 9,185,504 bytes.
@@ -79,15 +79,15 @@ keeps the amplifier off. It releases oversized buffers before listening again.
 
 ## What goes into flash
 
-- **Controller image, 2.61 MiB.** The measured release image is 2,739,696
+- **Controller image, 2.67 MiB.** The measured release image is 2,798,000
   bytes. It includes PicoTTS and its voice, and usem-500k-en with INT8 rows
   (666,252 bytes of model data). Count it once. [esp-agent model and firmware
   sizes][agent]
 - **Free-form English STT, 6.89 MiB of models.** Oído v2B's acoustic and
   language models total 7,220,276 bytes. Pass the transcript to
-  `Conversation::turn`, which can dispatch actions supported by the lamp catalog.
-  Oído's timed board benchmarks used audio fed from flash. Its engine uses
-  GPLv3 and its weights carry noncommercial terms. [Oído][oido] ·
+  `DraftConversation::turn`, which can dispatch actions supported by the lamp
+  catalog. Oído's timed board benchmarks used audio fed from flash. Its engine
+  uses GPLv3 and its weights carry noncommercial terms. [Oído][oido] ·
   [Model files][oido-files]
 - **English synthesis, about 1.53 MiB, already in the image.** US English
   PicoTTS voice files are 1,428,064 bytes combined. The port reports roughly 175 KB of code and
@@ -126,7 +126,7 @@ Measure missed wakes and false activations on the board.
 
 For a fixed-command demo, English MultiNet 5 Q8 recognizes registered
 phrases such as “turn on the lamp”. Its three model files total 2,177,064 bytes
-(2.08 MiB). Using it in place of Oído brings the subtotal to about 4.66 MiB.
+(2.08 MiB). Using it in place of Oído brings the subtotal to about 4.74 MiB.
 This configuration requires a predefined vocabulary. [Model files][mn5] ·
 [Recognition API][multinet]
 
@@ -172,7 +172,7 @@ text while the S3 still owns the catalog, dispatch and LED. [Whisper models][whi
    command to red lamp change, and lamp change to first reply sample. Repeat after
    playback and verify the device state and spoken result agree.
 
-[agent]: https://github.com/veeso/esp-agent/blob/v0.9.0/docs/src/models.md
+[agent]: https://github.com/veeso/esp-agent/blob/v0.10.0/docs/src/models.md
 [mn5]: https://github.com/espressif/esp-sr/tree/bb552f1a559396a17681299cb3e199a0f1a4520a/model/multinet_model/mn5q8_en
 [multinet]: https://docs.espressif.com/projects/esp-sr/en/latest/esp32s3/speech_command_recognition/README.html
 [pico]: https://github.com/DiUS/esp-picotts/tree/4ff043750e937587194a5cfc7c8b1bfe494183ae

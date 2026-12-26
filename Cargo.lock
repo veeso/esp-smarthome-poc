@@ -626,20 +626,31 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "esp-agent"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b1a7c0e23c19e0dd9c7405b66203cff5b4507cde814234355344604ea9e1cda"
+checksum = "f1071c728a690367b3fa8c83b2256e5c3a6785742a8f9f1eb85abd8b07b7b135"
 dependencies = [
+ "esp-agent-entity-resolution",
  "esp-agent-model",
  "esp-agent-ranking",
  "esp-agent-turns",
 ]
 
 [[package]]
-name = "esp-agent-model"
-version = "0.9.0"
+name = "esp-agent-entity-resolution"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce3b8319b811fe32ad9628347723e9d2fbaaa146d6f167b01ab4174e5fc48a76"
+checksum = "87629118c429aedc24faee6177cb4662b497f79a23af18fc3aac4a491f47a68f"
+dependencies = [
+ "esp-agent-model",
+ "esp-agent-ranking",
+]
+
+[[package]]
+name = "esp-agent-model"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "069626fffc35ba75d013e25f1280c98e68435e5d125814d3343a4fb78e00b881"
 dependencies = [
  "esp-agent-model-macros",
  "libm",
@@ -649,9 +660,9 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-model-macros"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d40caa2b263d4d21a398176c91d9edd55881acccfb035df7ced3d3822bb36f7e"
+checksum = "36ff77b0dbda83b79efbc830ac5bd6b8d4bd2eddb83b0b37ca0382f5b20c635e"
 dependencies = [
  "esp-agent-pack",
  "proc-macro2",
@@ -661,9 +672,9 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-pack"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d068babf0c18b24f85b1fcf8d3dcefcb6bd4019ae09536611cee5159cea5595"
+checksum = "612ecb5d61cbd5c0eb252e5b3ce7361fec1f38379b8621da50e8c290b91b692f"
 dependencies = [
  "half",
  "serde",
@@ -672,25 +683,26 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-patterns"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3fecec65a48bd3f87d4c5b3138c82f04d641fcb262561c7085c29f28b539afff"
+checksum = "3fd69b52a3a494b8006df4ae06e20458d602b3bcbf84f2796ad57fc632bcf09c"
 
 [[package]]
 name = "esp-agent-ranking"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e86f446853bd39bc73d1e2ee912b3ccb216962b3df1b99d7d8180de552db4ec"
+checksum = "786b254be9ab6b46bccfd1099d1176b57aca0ae83696a1a6ddc98ebc7f8cd7b3"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "esp-agent-turns"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33a548fc5f51eac497da5ca079392d0eb34327ab6687556ac3abade50ac0a99c"
+checksum = "ab4197f4762ac48682a923d3b1a713346232b94208ab005fed957e537b95fd7d"
 dependencies = [
+ "esp-agent-entity-resolution",
  "esp-agent-model",
  "esp-agent-patterns",
  "esp-agent-ranking",
@@ -700,9 +712,9 @@ dependencies = [
 
 [[package]]
 name = "esp-agent-turns-macros"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "844ed1f2ed67de798e2bf251de902865fd0d4ebcdfd608fd13b6646ea53f116b"
+checksum = "aaa2c96e584356fd52dce34e91faf0dafbe4628933d31f7732a4d57965fad9b6"
 dependencies = [
  "esp-agent-patterns",
  "proc-macro-crate",

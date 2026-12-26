@@ -4,36 +4,43 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use esp_agent::model::Embedder;
+use esp_agent::Embedder;
+use esp_agent::entity_resolution::{TargetCatalog, TargetLookup as _, TargetMatch};
 use esp_agent::ranking::SearchError;
 use esp_agent::turns::{
-    Command, TargetCatalog, TargetId, TargetLookup as _, TargetMatch, TargetSelector, TurnHandler,
-    TurnQuery, Vocabulary,
+    Command, DraftLimits, DraftTurnOutcome, ParseOutcome, TargetSelector, TurnHandler, TurnQuery,
+    Vocabulary,
 };
 
-use super::action::TimerOperation;
+use super::action::{TimerOperation, VoiceCommandField};
 use super::targets::{Targets, is_timer};
-use super::{Action, LampSwitch, VoiceCommand};
-use crate::timers::{TimerCommand, TimerDuration};
+use super::{ANY_LAMP, Action, LampId, LampSwitch, VoiceCommand};
+use crate::timers::{TimerCommand, TimerDuration, valid_amount_punctuation};
 
 /// The politeness word that does not change what a transcript asks for.
 const PLEASE: &str = "please";
 
+/// The verb that the patterns spell as speech recognition mishears “start”.
+const MISHEARD_START: &str = "star";
+
 /// What a successful turn switched.
 pub(super) struct Switched {
     pub(super) action: Action,
-    pub(super) lamps: Vec<TargetId>,
+    pub(super) lamps: Vec<LampId>,
 }
 
 /// What a failed turn leaves to do.
 pub(super) enum Failure {
     /// The first lamp that did not switch.
-    Lamp { action: Action, lamp: TargetId },
+    Lamp { action: Action, lamp: LampId },
     /// A timer request, which the caller runs after the turn.
     Timer(TimerCommand),
     /// The named timer operation is unsupported.
     UnsupportedTimer,
 }
+
+/// What a turn of the conversation returns.
+pub(super) type Outcome = DraftTurnOutcome<Switched, Failure, LampId, VoiceCommandField>;
 
 /// The state of one turn.
 pub(super) struct Turn<'p, S> {
@@ -41,30 +48,39 @@ pub(super) struct Turn<'p, S> {
     transcript: &'p str,
     targets: Targets<'p>,
     lamps: &'p mut S,
-    /// The similarity that a timer command needs while a question is pending.
-    minimum: f32,
-    /// Whether a question is pending, which esp-agent then answers with exact commands only.
-    pending: bool,
+    /// The embedder of the conversation, which recognizes the verb of a timer command.
+    embedder: Embedder,
     /// The requested name of a target that the catalog does not hold.
     missing: Cell<Option<String>>,
+    /// A corrected line without its “please”, when it is no complete command, and
+    /// whether the word came first.
+    polite: Cell<Option<(String, bool)>>,
 }
 
 impl<'p, S> Turn<'p, S> {
     pub(super) fn new(
         transcript: &'p str,
-        catalog: &'p TargetCatalog,
+        catalog: &'p TargetCatalog<LampId>,
         lamps: &'p mut S,
-        minimum: f32,
-        pending: bool,
+        embedder: Embedder,
     ) -> Self {
         Self {
             transcript,
             targets: Targets(catalog),
             lamps,
-            minimum,
-            pending,
+            embedder,
             missing: Cell::new(None),
+            polite: Cell::new(None),
         }
+    }
+
+    /// Takes the line that the turn read next to a corrected “please”, when it is no
+    /// complete command, and whether the word came first.
+    ///
+    /// The conversation reads an unfinished command only in a whole line, so the caller
+    /// runs another turn over this one.
+    pub(super) fn take_polite(&self) -> Option<(String, bool)> {
+        self.polite.take()
     }
 
     /// Returns the name the turn looked up and did not find.
@@ -77,6 +93,7 @@ impl<S> TurnHandler<VoiceCommand> for Turn<'_, S>
 where
     S: LampSwitch,
 {
+    type Target = LampId;
     type Success = Switched;
     type Error = Failure;
 
@@ -92,24 +109,58 @@ where
         query: &TurnQuery<'_>,
     ) -> Result<Option<Command<'a, VoiceCommand>>, SearchError> {
         self.missing.set(None);
+        // Spelling correction can turn “pleas” into “please” inside the turn.
         let line = without_please(input);
+        // A spelled “please” left the transcript before the turn, so one at the start of
+        // `input` is the corrected first word of the transcript.
+        let leading = !input.trim_start().starts_with(line);
+        let said = said(self.transcript, leading);
         let vocabulary = Vocabulary::<VoiceCommand>::derived();
         let command = vocabulary
             .parse_turn(line, embedder, min_similarity, query, &self.targets)?
-            .filter(|command| fits(command, line, self.transcript, embedder));
-        if command.is_some() || !self.pending || min_similarity < 1.0 {
+            .filter(|command| fits(command, line, said, embedder));
+        if command.is_some() {
             return Ok(command);
         }
-        // A pending question gets exact commands only, but a timer command is never
-        // an answer to it, so it is ranked as it is without a question.
-        Ok(vocabulary
-            .parse_turn(line, embedder, self.minimum, query, &self.targets)?
-            .filter(|command| {
-                is_timer_command(command) && fits(command, line, self.transcript, embedder)
-            }))
+        if line.len() < input.trim().len() {
+            // The fewest corrections come first, so the first line is kept. The turn
+            // over it refuses a word that denies the duration.
+            let polite = self.polite.take().unwrap_or_else(|| (line.into(), leading));
+            self.polite.set(Some(polite));
+        }
+        Ok(None)
     }
 
-    fn resolve_targets(&self, selector: &str) -> TargetMatch {
+    fn names_target(&self, selector: &str) -> bool {
+        // The default resolves the selector, which would record a wrong missing name.
+        self.targets.contains_selector(without_please(selector))
+    }
+
+    fn accepts_pattern_command(&self, line: &str, target: Option<&str>) -> bool {
+        // The conversation reads these commands without `parse`, so the rules of `fits`
+        // apply here too.
+        let Some(target) = target else {
+            return misses_lamp(line);
+        };
+        // A corrected “please” is no lamp, alone or next to one, so `parse` reads the
+        // line without it.
+        if target.eq_ignore_ascii_case(PLEASE) || without_please(target) != target.trim() {
+            return false;
+        }
+        match Vocabulary::<TimerOperation>::derived().parse(line) {
+            Some(command) => {
+                is_timer(target)
+                    && timer_operation(line, self.transcript, &self.embedder)
+                        == Some(command.action)
+                    && valid_amount_punctuation(self.transcript)
+            }
+            // A lamp command, or the answer to a question.
+            None => !is_timer(target),
+        }
+    }
+
+    fn resolve_targets(&self, selector: &str) -> TargetMatch<LampId> {
+        let selector = without_please(selector);
         let matched = self.targets.resolve_targets(selector);
         self.missing
             .set((matched == TargetMatch::Missing).then(|| requested_name(selector).into()));
@@ -117,20 +168,25 @@ where
     }
 
     fn visit_words(&self, visit: &mut dyn FnMut(&str)) {
-        Vocabulary::<VoiceCommand>::derived().visit_words(visit);
+        // “star” is itself a misheard “start”, so no word is corrected toward it.
+        Vocabulary::<VoiceCommand>::derived().visit_words(&mut |word| {
+            if word != MISHEARD_START {
+                visit(word);
+            }
+        });
         self.targets.visit_words(visit);
         TimerDuration::visit_words(visit);
         visit(PLEASE);
     }
 
-    fn matches_target(&self, target: TargetId, reply: &str) -> bool {
+    fn matches_target(&self, target: LampId, reply: &str) -> bool {
         self.targets.matches_target(target, without_please(reply))
     }
 
     fn dispatch(
         &mut self,
         action: VoiceCommand,
-        targets: &[TargetId],
+        targets: &[LampId],
     ) -> Result<Self::Success, Self::Error> {
         let action = match action {
             VoiceCommand::TurnOn => Action::TurnOn,
@@ -155,14 +211,6 @@ where
     }
 }
 
-/// Returns whether `command` starts or cancels a timer.
-fn is_timer_command(command: &Command<'_, VoiceCommand>) -> bool {
-    matches!(
-        command.action,
-        VoiceCommand::StartTimer { .. } | VoiceCommand::CancelTimer { .. }
-    )
-}
-
 /// Returns whether `command`, read from `line`, is a complete command.
 ///
 /// A lamp command must not name the timer. A timer command must name it, and
@@ -185,24 +233,50 @@ fn fits(
         && duration.is_whole_amount_of(line, transcript)
 }
 
+/// Returns whether `line` is a lamp command that misses its lamp.
+///
+/// Every timer pattern names its target today. The action is checked all the same, so
+/// that a timer pattern without one never asks which lamp.
+fn misses_lamp(line: &str) -> bool {
+    let Ok(ParseOutcome::Incomplete(mut draft)) =
+        VoiceCommand::parse_draft(line, &DraftLimits::default())
+    else {
+        return false;
+    };
+    draft.fill(VoiceCommandField::Target, ANY_LAMP).is_ok()
+        && matches!(
+            draft.try_complete().map(|command| command.action),
+            Ok(VoiceCommand::TurnOn | VoiceCommand::TurnOff)
+        )
+}
+
 /// Recognizes a timer operation in the transcript or its spelling correction.
 /// A word present in the model (for example “get”) keeps its own meaning.
 /// Unfamiliar spellings such as “cansel” can use the correction from this turn.
 fn timer_operation(line: &str, transcript: &str, embedder: &Embedder) -> Option<TimerOperation> {
-    let raw = without_please(transcript);
     let vocabulary = Vocabulary::<TimerOperation>::derived();
-    if let Some(command) = vocabulary.parse(raw) {
+    if let Some(command) = vocabulary.parse(transcript) {
         return Some(command.action);
     }
-    if raw == line {
+    if transcript == line {
         return None;
     }
-    let verb = raw.split_whitespace().next()?;
+    let verb = transcript.split_whitespace().next()?;
     let tokenizer = embedder.tokenizer();
     if matches!(tokenizer.encode_with_unk(verb).as_slice(), [id] if *id != tokenizer.unk_id()) {
         return None;
     }
     vocabulary.parse(line).map(|command| command.action)
+}
+
+/// Returns `transcript` without its first word, if `leading` tells that the word is a
+/// misheard “please”. The verb of the command follows it.
+pub(super) fn said(transcript: &str, leading: bool) -> &str {
+    let transcript = transcript.trim_start();
+    match transcript.split_once(char::is_whitespace) {
+        Some((_, rest)) if leading => rest.trim_start(),
+        _ => transcript,
+    }
 }
 
 /// Removes standalone “please” between words so the agent can match the full phrase.
@@ -226,7 +300,7 @@ pub(super) fn remove_inner_please(input: &mut String) {
 }
 
 /// Returns `input` without a “please” at its start or end.
-fn without_please(input: &str) -> &str {
+pub(super) fn without_please(input: &str) -> &str {
     let separator = |c: char| c.is_whitespace() || c == ',';
     let mut text = input.trim();
     if let Some((first, rest)) = text.split_once(separator)
