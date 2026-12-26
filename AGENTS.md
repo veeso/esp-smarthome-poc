@@ -59,8 +59,9 @@ synchronized:
   controller maps flash partitions into the data bus.
 - `crates/esp-smarthome/src/lamps.rs` holds the catalog of the red and blue
   lamps and the switch that drives them.
-- `crates/esp-smarthome/src/command_processor.rs` runs one esp-agent turn per
-  transcript, for lamps and timers, and words the reply. Its submodules hold the
+- `crates/esp-smarthome/src/command_processor.rs` runs each transcript
+  through an esp-agent draft conversation, for lamps and timers, asks for a
+  missing lamp or duration, and words the reply. Its submodules hold the
   command vocabulary, the targets, the turn handler, and the reply templates.
 - `crates/esp-smarthome/src/timers.rs` defines timer controls. Its submodules
   parse spoken durations and run the timer service, and no longer parse

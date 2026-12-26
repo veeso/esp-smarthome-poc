@@ -3,9 +3,12 @@
 use alloc::format;
 use alloc::string::String;
 
-use esp_agent::turns::{TargetCatalog, TargetId, TurnOutcome};
+use esp_agent::entity_resolution::TargetCatalog;
+use esp_agent::turns::DraftTurnOutcome;
 
-use super::handler::{Failure, Switched};
+use super::LampId;
+use super::action::VoiceCommandField;
+use super::handler::{Failure, Outcome, Switched};
 use crate::protocol::{Next, SpokenReply};
 use crate::timers::{TimerCommand, TimerError};
 
@@ -25,14 +28,14 @@ pub(super) enum Answer {
 ///
 /// `missing` is the target name that the turn did not find in `catalog`.
 pub(super) fn reply(
-    outcome: &TurnOutcome<Switched, Failure>,
+    outcome: &Outcome,
     missing: Option<&str>,
-    catalog: &TargetCatalog,
+    catalog: &TargetCatalog<LampId>,
 ) -> Answer {
     let (text, next) = match outcome {
-        TurnOutcome::Executed(done) => (executed(done, catalog), Next::EndConversation),
-        TurnOutcome::Failed(Failure::Timer(command)) => return Answer::Timer(*command),
-        TurnOutcome::Failed(Failure::Lamp { action, lamp }) => (
+        DraftTurnOutcome::Executed(done) => (executed(done, catalog), Next::EndConversation),
+        DraftTurnOutcome::Failed(Failure::Timer(command)) => return Answer::Timer(*command),
+        DraftTurnOutcome::Failed(Failure::Lamp { action, lamp }) => (
             format!(
                 "Could not turn {state} the {name}",
                 state = action.state(),
@@ -40,12 +43,15 @@ pub(super) fn reply(
             ),
             Next::EndConversation,
         ),
-        TurnOutcome::Clarify(choices) => (question(choices, catalog), Next::AwaitAnswer),
-        TurnOutcome::NeedTarget => (need_target(missing), Next::AwaitAnswer),
-        TurnOutcome::Unrecognized | TurnOutcome::Failed(Failure::UnsupportedTimer) => {
+        DraftTurnOutcome::Clarify(choices) => (question(choices, catalog), Next::AwaitAnswer),
+        DraftTurnOutcome::NeedTarget => (need_target(missing), Next::AwaitAnswer),
+        DraftTurnOutcome::NeedField(field) => (need_value(*field).into(), Next::AwaitAnswer),
+        DraftTurnOutcome::Unrecognized
+        | DraftTurnOutcome::Rejected(_)
+        | DraftTurnOutcome::Failed(Failure::UnsupportedTimer) => {
             ("Unknown command".into(), Next::EndConversation)
         }
-        TurnOutcome::Cancelled => ("Cancelled".into(), Next::EndConversation),
+        DraftTurnOutcome::Cancelled => ("Cancelled".into(), Next::EndConversation),
     };
     Answer::Speak(SpokenReply { text, next })
 }
@@ -80,12 +86,12 @@ fn timer_confirmation(mut duration: String, suffix: &str) -> String {
     duration
 }
 
-fn lamp_name(lamp: TargetId, catalog: &TargetCatalog) -> &'static str {
+fn lamp_name(lamp: LampId, catalog: &TargetCatalog<LampId>) -> &'static str {
     catalog.name(lamp).unwrap_or(UNNAMED_LAMP)
 }
 
 /// Says which lamps switched, as one sentence with a capital first letter.
-fn executed(done: &Switched, catalog: &TargetCatalog) -> String {
+fn executed(done: &Switched, catalog: &TargetCatalog<LampId>) -> String {
     let mut text = String::new();
     if let Some((&first, rest)) = done.lamps.split_first() {
         let mut letters = lamp_name(first, catalog).chars();
@@ -104,7 +110,7 @@ fn executed(done: &Switched, catalog: &TargetCatalog) -> String {
 }
 
 /// Asks which of `choices` the user means.
-fn question(choices: &[TargetId], catalog: &TargetCatalog) -> String {
+fn question(choices: &[LampId], catalog: &TargetCatalog<LampId>) -> String {
     let mut text = String::from("Which lamp, ");
     for (index, &lamp) in choices.iter().enumerate() {
         if index != 0 {
@@ -121,6 +127,17 @@ fn question(choices: &[TargetId], catalog: &TargetCatalog) -> String {
     text
 }
 
+/// Asks for the value that a command misses.
+const fn need_value(field: VoiceCommandField) -> &'static str {
+    match field {
+        VoiceCommandField::Target => "Which lamp?",
+        VoiceCommandField::StartTimerDuration => "For how long?",
+        VoiceCommandField::CancelTimerDuration | VoiceCommandField::UnsupportedTimerDuration => {
+            "How long is the timer?"
+        }
+    }
+}
+
 /// Asks for a complete command, naming the lamp that was not found, if any.
 fn need_target(missing: Option<&str>) -> String {
     const REQUEST: &str = "Please say the command again and name the lamp";
@@ -134,14 +151,15 @@ fn need_target(missing: Option<&str>) -> String {
 mod tests {
     use alloc::vec;
 
-    use esp_agent::turns::{TargetCatalog, TurnOutcome, targets};
+    use esp_agent::entity_resolution::TargetCatalog;
+    use esp_agent::turns::{DraftTurnOutcome, targets};
 
-    use super::{Answer, reply};
+    use super::{Answer, LampId, reply};
     use crate::command_processor::Action;
     use crate::command_processor::handler::Switched;
     use crate::protocol::{Next, SpokenReply};
 
-    static THREE_LAMPS: TargetCatalog = targets! {
+    static THREE_LAMPS: TargetCatalog<LampId> = targets! {
         device Red = 1, "red lamp" {}
         device Blue = 2, "blue lamp" {}
         device Desk = 3, "desk lamp" {}
@@ -158,7 +176,7 @@ mod tests {
     #[test]
     fn should_list_every_lamp_in_order() {
         let question = spoken(reply(
-            &TurnOutcome::Clarify(vec![1, 2, 3]),
+            &DraftTurnOutcome::Clarify(vec![1, 2, 3]),
             None,
             &THREE_LAMPS,
         ));
@@ -172,7 +190,11 @@ mod tests {
             action: Action::TurnOff,
             lamps: vec![1, 2],
         };
-        let done = spoken(reply(&TurnOutcome::Executed(switched), None, &THREE_LAMPS));
+        let done = spoken(reply(
+            &DraftTurnOutcome::Executed(switched),
+            None,
+            &THREE_LAMPS,
+        ));
         assert_eq!(done.text, "Red lamp and blue lamp turned off");
         assert_eq!(done.next, Next::EndConversation);
     }

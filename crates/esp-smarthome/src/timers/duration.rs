@@ -214,8 +214,19 @@ impl TimerDuration {
 impl FromStr for TimerDuration {
     type Err = ();
 
-    /// Reads a duration as [`TimerDuration::parse`] does.
+    /// Reads a duration as [`TimerDuration::parse`] does, also with the leading “for” or
+    /// the trailing “please” of an answer.
+    ///
+    /// esp-agent reads the duration of a command and the answer to a question with this
+    /// one conversion, so a command can hold the same words: “set a timer for for five
+    /// minutes” starts a five-minute timer.
     fn from_str(words: &str) -> Result<Self, Self::Err> {
+        let words = match words.split_at_checked("for ".len()) {
+            Some((start, rest)) if start.eq_ignore_ascii_case("for ") => rest,
+            _ => words,
+        };
+        // esp-agent writes the “please” that it corrects a misheard word to in lowercase.
+        let words = words.strip_suffix(" please").unwrap_or(words);
         Self::parse(words).ok_or(())
     }
 }
@@ -241,7 +252,7 @@ fn split_words(text: &str) -> Option<Vec<&str>> {
 }
 
 /// Checks the punctuation that distinguishes signed or fractional amounts.
-fn valid_amount_punctuation(text: &str) -> bool {
+pub(crate) fn valid_amount_punctuation(text: &str) -> bool {
     let mut characters = text.chars().peekable();
     let mut previous = ' ';
     while let Some(character) = characters.next() {

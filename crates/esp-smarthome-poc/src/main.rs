@@ -102,7 +102,7 @@ async fn main(spawner: Spawner) -> ! {
 
     spawner.spawn(voice_input::run(service).expect("the task should be spawned once"));
     spawner.spawn(
-        command_processor::run(&agent_model::AGENT, red, blue)
+        command_processor::run(agent_model::EMBEDDER, red, blue)
             .expect("the task should be spawned once"),
     );
     spawner.spawn(speech_output::run(speech).expect("the task should be spawned once"));

@@ -8,6 +8,7 @@ mod service;
 
 #[doc(inline)]
 pub use command::TimerCommand;
+pub(crate) use duration::valid_amount_punctuation;
 #[doc(inline)]
 pub use duration::{TimeUnit, TimerDuration};
 #[doc(inline)]
